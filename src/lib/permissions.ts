@@ -39,6 +39,7 @@ export type PermissionKey =
     | "admin_quiz"
     | "admin_results"
     | "admin_leave"
+    | "admin_library"
     | "admin_notices"
     | "admin_contact"
     | "admin_resources"
@@ -94,6 +95,7 @@ export const PERMISSION_META: Record<PermissionKey, PermissionMeta> = {
     admin_quiz: { label: "Manage Quiz", path: "/dashboard/admin/manage-quiz", group: "admin", icon: "❓" },
     admin_results: { label: "Manage Results", path: "/dashboard/admin/manage-results", group: "admin", icon: "📝" },
     admin_leave: { label: "Student Leaves", path: "/dashboard/student-leaves", group: "admin", icon: "🏖️" },
+    admin_library: { label: "Book Library", path: "/dashboard/admin/library", group: "admin", icon: "📚" },
     admin_attendance: { label: "Attendance Report", path: "/dashboard/admin/attendance-report", group: "admin", icon: "📈" },
     admin_teacher_class_report: { label: "Teacher Class Report", path: "/dashboard/admin/teacher-class-report", group: "admin", icon: "🧑‍🏫" },
     admin_routine: { label: "Update Routine", path: "/dashboard/manage-routine", group: "admin", icon: "📆" },
@@ -192,7 +194,7 @@ export const DEFAULT_TEACHER_PERMISSIONS: PermissionKey[] = [
 export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = [
     "business_incubation", "admin_incubation",
     "teachers", "batch_info",
-    "admin_panel", "admin_homework", "admin_quiz", "admin_results", "admin_leave",
+    "admin_panel", "admin_homework", "admin_quiz", "admin_results", "admin_leave", "admin_library",
     "admin_notices", "admin_contact", "admin_resources", "admin_course_modules",
     "admin_deployments", "admin_typing_game", "typing_exam",
     "admin_attendance", "admin_teacher_class_report", "teacher_attendance",

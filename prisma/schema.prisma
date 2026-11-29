@@ -218,6 +218,10 @@ model Course {
   homeworkAssignments      HomeworkAssignment[]
   homeworkAssignmentShares HomeworkAssignmentShare[]
   homeworkComments         HomeworkComment[]
+  libraryBooks             LibraryBook[]
+  libraryLoans             LibraryLoan[]
+  libraryExtensions        LibraryExtension[]
+  librarySettings          LibrarySettings?
   feedback                 Feedback[]
   feedbackForms            FeedbackForm[]
   contactMessages          ContactMessage[]
@@ -2542,4 +2546,108 @@ model FieldTrackPosition {
   @@unique([trackId, capturedAt])
   @@index([courseId, capturedAt])
   @@map("field_track_positions")
+}
+
+// ============================================================
+// Book library — students borrow physical books (one at a time).
+// A copy is held from the moment a request is made until staff tick it
+// returned; dates are the borrowing window / return deadline only.
+// Statuses (TEXT, checked in SQL): PENDING, APPROVED, BORROWED, RETURNED,
+// REJECTED, CANCELLED, LOST, DAMAGED. PENDING/APPROVED/BORROWED hold a copy.
+// ============================================================
+
+model LibraryBook {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  title         String
+  author        String?
+  category      String?
+  description   String?
+  coverUrl      String?  @map("cover_url")
+  totalCopies   Int      @map("total_copies")
+  isArchived    Boolean  @default(false) @map("is_archived")
+  createdBy     String?  @map("created_by")
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  course Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  loans  LibraryLoan[]
+
+  @@index([courseId, isArchived])
+  @@map("library_books")
+}
+
+model LibraryLoan {
+  id               String    @id @default(uuid())
+  courseId         String    @map("course_id")
+  bookId           String    @map("book_id")
+  studentUid       String    @map("student_uid")
+  studentName      String    @map("student_name")
+  studentRoll      String    @map("student_roll")
+  studentBatchName String    @map("student_batch_name")
+  /// YYYY-MM-DD (Asia/Dhaka)
+  startDate        String    @map("start_date")
+  /// YYYY-MM-DD (Asia/Dhaka) — the return deadline
+  dueDate          String    @map("due_date")
+  status           String    @default("PENDING")
+  requestNote      String?   @map("request_note")
+  reviewNote       String?   @map("review_note")
+  requestedAt      DateTime  @default(now()) @map("requested_at")
+  decidedAt        DateTime? @map("decided_at")
+  decidedByName    String?   @map("decided_by_name")
+  issuedAt         DateTime? @map("issued_at")
+  issuedByName     String?   @map("issued_by_name")
+  returnedAt       DateTime? @map("returned_at")
+  returnedByName   String?   @map("returned_by_name")
+  closedAt         DateTime? @map("closed_at")
+  closedByName     String?   @map("closed_by_name")
+  /// Last time the student was told something changed (badge on their page)
+  studentUpdateAt  DateTime? @map("student_update_at")
+  /// dueDate a "due tomorrow" reminder was sent for
+  reminderSentFor  String?   @map("reminder_sent_for")
+  /// YYYY-MM-DD of the last overdue alert
+  overdueNotifiedOn String?  @map("overdue_notified_on")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  course     Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  book       LibraryBook        @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  extensions LibraryExtension[]
+
+  @@index([courseId, status])
+  @@index([bookId, status])
+  @@index([studentUid, status])
+  @@map("library_loans")
+}
+
+model LibraryExtension {
+  id               String    @id @default(uuid())
+  courseId         String    @map("course_id")
+  loanId           String    @map("loan_id")
+  previousDueDate  String    @map("previous_due_date")
+  requestedDueDate String    @map("requested_due_date")
+  reason           String?
+  status           String    @default("PENDING")
+  reviewNote       String?   @map("review_note")
+  requestedAt      DateTime  @default(now()) @map("requested_at")
+  decidedAt        DateTime? @map("decided_at")
+  decidedByName    String?   @map("decided_by_name")
+
+  course Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  loan   LibraryLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, status])
+  @@index([loanId])
+  @@map("library_extensions")
+}
+
+model LibrarySettings {
+  courseId    String   @id @map("course_id")
+  maxLoanDays Int      @default(14) @map("max_loan_days")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@map("library_settings")
 }

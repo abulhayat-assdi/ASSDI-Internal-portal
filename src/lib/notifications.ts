@@ -96,7 +96,7 @@ export async function countStudentsWithoutLogin(courseId: string): Promise<numbe
     });
 }
 
-interface DispatchResult {
+export interface DispatchResult {
     skipped?: 'disabled' | 'not-configured' | 'no-recipients' | 'no-course';
     sent?: number;
     failed?: number;
@@ -464,4 +464,51 @@ export function notifyStudentOfHomeworkReturned(returned: {
         });
         return ok ? { sent: 1, failed: 0 } : { sent: 0, failed: 1 };
     });
+}
+
+/**
+ * Book library: one message to one student (decision on a request, an
+ * extension, a due-date reminder, an overdue alert). Returns whether a mail
+ * actually went out, so the daily job only records reminders it delivered.
+ * Same gate as every other student mail: the course's email_notifications.
+ */
+export async function sendLibraryMailToStudent(message: {
+    courseId: string;
+    batchName: string;
+    roll: string;
+    studentName: string;
+    heading: string;
+    lines: (string | null | undefined)[];
+}): Promise<DispatchResult> {
+    if (!isMailConfigured()) return { skipped: 'not-configured' };
+
+    const course = await loadCourse(message.courseId);
+    if (!course) return { skipped: 'no-course' };
+    if (!isFeatureEnabled(course.settings, EMAIL_NOTIFICATIONS_FEATURE)) return { skipped: 'disabled' };
+
+    const to = await studentEmail(message.courseId, message.batchName, message.roll);
+    if (!to) return { skipped: 'no-recipients' };
+
+    const ok = await sendMail({
+        courseName: course.name,
+        to: [to],
+        subject: message.heading,
+        html: renderEmail({
+            courseName: course.name,
+            heading: message.heading,
+            bodyHtml: paragraphs(
+                [`${message.studentName} (রোল ${message.roll}),`, ...message.lines].filter(Boolean).join('\n')
+            ),
+            ctaLabel: 'লাইব্রেরি দেখুন',
+            ctaUrl: portalUrl(course.slug, '/student-dashboard/library'),
+        }),
+    });
+    return ok ? { sent: 1, failed: 0 } : { sent: 0, failed: 1 };
+}
+
+/** Fire-and-forget wrapper for request handlers. */
+export function notifyStudentOfLibraryUpdate(message: Parameters<typeof sendLibraryMailToStudent>[0]): void {
+    dispatchInBackground(`library "${message.heading}" for ${message.batchName}/${message.roll}`, () =>
+        sendLibraryMailToStudent(message)
+    );
 }

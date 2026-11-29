@@ -79,6 +79,7 @@ const teacherAdminNavSections: NavSection[] = [
             { href: "/dashboard/admin/deployments", label: "Student Deployments", icon: "🚀", permission: "admin_deployments", feature: "deployments" },
             { href: "/dashboard/admin/cv-manager", label: "CV Manager", icon: "📄", permission: "admin_cv", feature: "cv_builder" },
             { href: "/dashboard/admin/student-updates", label: "Student Updates", icon: "🔔", permission: "admin_notices", feature: "student_updates" },
+            { href: "/dashboard/admin/library", label: "Book Library", icon: "📚", permission: "admin_library", feature: "library" },
         ]
     },
     {
@@ -145,6 +146,7 @@ const studentNavItems: NavItem[] = [
     { href: "/student-dashboard/deployments", label: "My Deployments", icon: "🚀", permission: null, feature: "deployments" },
     { href: "/student-dashboard/profile", label: "Profile", icon: "👤", permission: null },
     { href: "/student-dashboard/leave", label: "Leave Request", icon: "🏖️", permission: null },
+    { href: "/student-dashboard/library", label: "Book Library", icon: "📖", permission: null, feature: "library" },
     { href: "/student-dashboard/feedback", label: "Feedback", icon: "💬", permission: null, feature: "feedback" },
     { href: "/student-dashboard/cv", label: "My CV", icon: "📄", permission: null, feature: "cv_builder" },
     { href: "/student-dashboard/typing-game/dashboard", label: "Typing Adventure", icon: "⌨️", permission: null, feature: "typing_game" },
