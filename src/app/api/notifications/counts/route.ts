@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, hasRequiredPermission, isAdmin, isTeacherOrAdmin } from "@/lib/auth";
+import { staffLibraryBadge, studentLibraryBadge } from "@/lib/library/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -90,6 +91,19 @@ export async function GET(req: NextRequest) {
                 counts["/dashboard/admin/attendance-report/requests"] = await tx.attendanceCorrectionRequest.count({
                     where: { courseId, status: "PENDING" },
                 });
+            }
+
+            // 8. Book library — staff: requests waiting; student: news since last visit + overdue
+            if (isTeacherOrAdmin(user) && hasRequiredPermission(user, "admin_library")) {
+                counts["/dashboard/admin/library"] = await staffLibraryBadge(tx, courseId);
+            }
+            if (role === "student") {
+                counts["/student-dashboard/library"] = await studentLibraryBadge(
+                    tx,
+                    courseId,
+                    user.id,
+                    getTs("/student-dashboard/library")
+                );
             }
 
             return counts;

@@ -37,7 +37,8 @@ export function useSidebarNotifications() {
                     "/dashboard/feedback",
                     "/dashboard/admin/contact-messages",
                     "/dashboard/messages",
-                    "/dashboard/leave-status"
+                    "/dashboard/leave-status",
+                    "/student-dashboard/library"
                 ];
                 
                 const queryParams = new URLSearchParams();

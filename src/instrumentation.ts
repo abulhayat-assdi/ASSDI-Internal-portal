@@ -39,6 +39,7 @@ export async function register() {
     const incubationRemindersUrl = `http://127.0.0.1:${port}/api/cron/incubation-reminders`;
     const emailAlertsUrl = `http://127.0.0.1:${port}/api/cron/email-alerts`;
     const autoCheckoutUrl = `http://127.0.0.1:${port}/api/cron/incubation-auto-checkout`;
+    const libraryRemindersUrl = `http://127.0.0.1:${port}/api/cron/library-reminders`;
 
     let lastRunDate: string | null = null;
 
@@ -115,6 +116,15 @@ export async function register() {
         } catch (error) {
             console.error('[cron] email alerts failed:', error instanceof Error ? error.message : error);
         }
+        // Book library: due-tomorrow reminders and overdue alerts.
+        try {
+            const res = await fetch(libraryRemindersUrl, { method: 'POST', headers: { 'x-cron-secret': secret } });
+            const body = res.ok ? ((await res.json()) as { ran: number; sent: number }) : null;
+            if (body) console.info(`[cron] library reminders: ${body.ran} course(s), ${body.sent} sent`);
+            else console.error(`[cron] library reminders returned ${res.status}`);
+        } catch (error) {
+            console.error('[cron] library reminders failed:', error instanceof Error ? error.message : error);
+        }
     };
 
     // Field sessions still open after 23:00 Asia/Dhaka are checked out automatically
@@ -154,5 +164,5 @@ export async function register() {
     }, 60_000);
     first.unref?.();
 
-    console.info('[cron] internal scheduler started (attendance alerts, deployment cleanup, incubation retention, incubation reminders + email alerts at 07:00 Asia/Dhaka, field auto checkout at 23:00 Asia/Dhaka)');
+    console.info('[cron] internal scheduler started (attendance alerts, deployment cleanup, incubation retention, incubation reminders + email alerts + library reminders at 07:00 Asia/Dhaka, field auto checkout at 23:00 Asia/Dhaka)');
 }
