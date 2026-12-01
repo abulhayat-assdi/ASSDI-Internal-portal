@@ -8,6 +8,7 @@ import { useFitHeight } from "@/components/typing-game/lesson/use-fit-height";
 import { TICK_MS, WORLD_H, WORLD_W, type ArcadeContent, type ArcadeResult, type BaseSim, type SimEvent } from "@/lib/typing-game/arcade/core";
 import type { ArcadeGameInfo, ArcadeSlug } from "@/lib/typing-game/arcade/catalog";
 import { createSim, type KeyLog } from "@/lib/typing-game/arcade/registry";
+import { ArcadeRequestError, describeArcadeError, postArcade, withRetry } from "./api";
 import { Fx } from "./fx";
 import { GameArt } from "./game-art";
 import { Sfx, readMuted, writeMuted } from "./sound";
@@ -45,6 +46,10 @@ function render(slug: ArcadeSlug, ctx: CanvasRenderingContext2D, sim: BaseSim, n
       return drawDragon(ctx, sim as DragonKeepSim, now);
   }
 }
+
+/** Pauses between automatic retries: about 20 s covers a server restart during a deploy. */
+const FINISH_RETRY_MS = [1500, 3000, 6000, 10000];
+const START_RETRY_MS = [1500, 3000];
 
 /** Games that wait for the first key (or count down themselves) instead of the shared 3-2-1. */
 const SELF_START = new Set<ArcadeSlug>(["combo-blitz", "lava-climb", "turbo-racer"]);
@@ -93,6 +98,10 @@ export function ArcadePlayer({ game, best: initialBest }: { game: ArcadeGameInfo
   const [hud, setHud] = useState<Hud>({ score: 0, level: 1, lives: 0, maxLives: 0, combo: 0 });
   const [finish, setFinish] = useState<Finish | null>(null);
   const [error, setError] = useState("");
+  /** The finished run can be sent again (the failure was the server or the network, not the run). */
+  const [canResubmit, setCanResubmit] = useState(false);
+  /** Which automatic retry of the score submit is running (0 = first try). */
+  const [retrying, setRetrying] = useState(0);
   const [muted, setMuted] = useState(false);
   const [best, setBest] = useState(initialBest);
 
@@ -133,20 +142,21 @@ export function ArcadePlayer({ game, best: initialBest }: { game: ArcadeGameInfo
   const submit = useCallback(async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    setRetrying(0);
     go("submitting");
+    const url = `/api/typing-game/arcade/sessions/${sessionRef.current}/finish`;
+    const body = { log: logRef.current, ticks: tickRef.current };
     try {
-      const r = await fetch(`/api/typing-game/arcade/sessions/${sessionRef.current}/finish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ log: logRef.current, ticks: tickRef.current }),
-      });
-      const d = (await r.json()) as Finish & { error?: string };
-      if (!r.ok) throw new Error(d.error ?? String(r.status));
+      // Safe to repeat: the server answers a second submit of a saved run with what it saved.
+      const d = await withRetry(() => postArcade<Finish>(url, body), FINISH_RETRY_MS, setRetrying);
+      if (!d.result || typeof d.best !== "number") throw new ArcadeRequestError("SERVER_UNREACHABLE", true);
       setFinish(d);
       setBest(d.best);
       go("result");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "ERROR");
+      const { message, canRetry } = describeArcadeError(e, "finish");
+      setError(message);
+      setCanResubmit(canRetry);
       go("error");
     } finally {
       finishingRef.current = false;
@@ -157,10 +167,15 @@ export function ArcadePlayer({ game, best: initialBest }: { game: ArcadeGameInfo
     go("loading");
     setFinish(null);
     setError("");
+    // A new run replaces the old one, so there is nothing left to resubmit.
+    sessionRef.current = "";
+    setCanResubmit(false);
     try {
-      const r = await fetch(`/api/typing-game/arcade/${slug}/start`, { method: "POST" });
-      const d = (await r.json()) as { sessionId?: string; seed?: number; content?: ArcadeContent; error?: string };
-      if (!r.ok || !d.sessionId || !d.content || d.seed === undefined) throw new Error(d.error ?? String(r.status));
+      const d = await withRetry(
+        () => postArcade<{ sessionId?: string; seed?: number; content?: ArcadeContent }>(`/api/typing-game/arcade/${slug}/start`),
+        START_RETRY_MS,
+      );
+      if (!d.sessionId || !d.content || d.seed === undefined) throw new ArcadeRequestError("SERVER_UNREACHABLE", true);
       sessionRef.current = d.sessionId;
       simRef.current = createSim(slug, d.content, d.seed);
       // Dev builds only: lets automated browser tests read the game state.
@@ -178,10 +193,22 @@ export function ArcadePlayer({ game, best: initialBest }: { game: ArcadeGameInfo
         go("countdown");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "ERROR");
+      setError(describeArcadeError(e, "start").message);
       go("error");
     }
   }, [go, slug]);
+
+  // A finished run that isn't saved yet lives only in this tab — warn before it is closed or reloaded.
+  const unsaved = phase === "submitting" || (phase === "error" && canResubmit);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   // Shared 3-2-1.
   useEffect(() => {
@@ -476,14 +503,15 @@ export function ArcadePlayer({ game, best: initialBest }: { game: ArcadeGameInfo
         {phase === "submitting" ? (
           <Overlay>
             <p className="text-lg font-semibold">Checking your score…</p>
+            {retrying > 0 ? <p className="text-sm opacity-80">Server is slow to answer — trying again ({retrying}/{FINISH_RETRY_MS.length})…</p> : null}
           </Overlay>
         ) : null}
 
         {phase === "error" ? (
           <Overlay>
-            <p className="text-lg font-semibold">Something went wrong ({error}).</p>
+            <p className="max-w-xl text-lg font-semibold">{error}</p>
             <div className="flex gap-2">
-              {sessionRef.current && simRef.current ? (
+              {canResubmit && sessionRef.current && simRef.current ? (
                 <button type="button" onClick={() => void submit()} className="arcade-cta">
                   Try again
                 </button>
