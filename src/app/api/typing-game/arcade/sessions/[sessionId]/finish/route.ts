@@ -2,7 +2,8 @@
  * POST /api/typing-game/arcade/sessions/:sessionId/finish  { log: [tick, key][], ticks }
  * Replays the run on the server from the session seed — the browser's own
  * score is never used — checks it against the server clock, saves it once
- * and pays XP and coins.
+ * and pays XP and coins. Submitting the same run again returns what was saved
+ * (no second payout), so the browser can safely retry a lost reply.
  */
 import { NextResponse } from "next/server";
 import { findArcadeGame } from "@/lib/typing-game/arcade/catalog";
@@ -30,8 +31,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ session
 
   try {
     const row = await ctx.store.get(sessionId);
-    if (!row) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-    if (row.status !== "started") return NextResponse.json({ error: "ALREADY_FINISHED" }, { status: 409 });
+    // Staff can read other students' rows through RLS; only the player may finish one.
+    if (!row || row.userId !== ctx.session.userId) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (row.status !== "started") {
+      // A repeated submit: the run was saved but the first reply never reached
+      // the browser (a dropped connection or a restart mid-reply). Answer with
+      // what was saved so the player sees the score instead of an error.
+      const saved = await ctx.store.saved(sessionId, ctx.session.userId);
+      if (saved) return NextResponse.json(saved);
+      return NextResponse.json({ error: "ALREADY_FINISHED" }, { status: 409 });
+    }
     const game = findArcadeGame(row.slug);
     if (!game) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
@@ -45,7 +54,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ session
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: 422 });
 
     const result = check.result;
-    const outcome = await ctx.store.finish(sessionId, result);
+    let outcome;
+    try {
+      outcome = await ctx.store.finish(sessionId, result);
+    } catch (e) {
+      // Two submits of the same run raced and the other one saved it first.
+      const saved = e instanceof Error && e.message === "NOT_FOUND" ? await ctx.store.saved(sessionId, ctx.session.userId) : null;
+      if (saved) return NextResponse.json(saved);
+      throw e;
+    }
     if (result.durationMs > 0) await createActivityStore(ctx.client).addTime(result.durationMs);
     return NextResponse.json({ result, ...outcome });
   } catch (e) {

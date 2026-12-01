@@ -22,6 +22,7 @@ export interface ArcadeOverview {
 
 export interface ArcadeSessionRow {
   id: string;
+  userId: string;
   slug: string;
   seed: number;
   status: "started" | "finished";
@@ -84,10 +85,64 @@ export function createArcadeStore(client: PostgrestClient) {
     },
 
     async get(id: string): Promise<ArcadeSessionRow | null> {
-      const res = await client.from("arcade_sessions").select("id, game_slug, seed, status, started_at").eq("id", id).maybeSingle();
+      const res = await client.from("arcade_sessions").select("id, user_id, game_slug, seed, status, started_at").eq("id", id).maybeSingle();
       if (res.error) throw new Error(res.error.message);
-      const r = res.data as { id: string; game_slug: string; seed: number; status: "started" | "finished"; started_at: string } | null;
-      return r ? { id: r.id, slug: r.game_slug, seed: Number(r.seed), status: r.status, startedAt: r.started_at } : null;
+      const r = res.data as { id: string; user_id: string; game_slug: string; seed: number; status: "started" | "finished"; started_at: string } | null;
+      return r ? { id: r.id, userId: r.user_id, slug: r.game_slug, seed: Number(r.seed), status: r.status, startedAt: r.started_at } : null;
+    },
+
+    /**
+     * What an already-finished run saved, shaped like a fresh finish. Lets the
+     * finish route answer a repeated submit (the first reply was lost on the
+     * way back) with the same result instead of an error.
+     */
+    async saved(id: string, userId: string): Promise<({ result: ArcadeResult } & FinishOutcome) | null> {
+      const res = await client
+        .from("arcade_sessions")
+        .select("game_slug, score, level, wpm, accuracy, correct_chars, wrong_chars, duration_ms, won, stats, xp, coins")
+        .eq("id", id)
+        .eq("user_id", userId)
+        .eq("status", "finished")
+        .maybeSingle();
+      if (res.error) throw new Error(res.error.message);
+      const r = res.data as {
+        game_slug: string; score: number; level: number; wpm: number | string; accuracy: number | string;
+        correct_chars: number; wrong_chars: number; duration_ms: number; won: boolean;
+        stats: Record<string, number> | null; xp: number; coins: number;
+      } | null;
+      if (!r) return null;
+      const score = Number(r.score);
+      // Same rule as fn_arcade_finish: a new best beats every other finished run of the game.
+      const others = await client
+        .from("arcade_sessions")
+        .select("score")
+        .eq("user_id", userId)
+        .eq("game_slug", r.game_slug)
+        .eq("status", "finished")
+        .neq("id", id)
+        .order("score", { ascending: false })
+        .limit(1);
+      if (others.error) throw new Error(others.error.message);
+      const otherBest = (others.data as { score: number }[] | null)?.[0]?.score;
+      const { maxCombo = 0, ...stats } = r.stats ?? {};
+      return {
+        result: {
+          score,
+          level: Number(r.level),
+          correct: Number(r.correct_chars),
+          wrong: Number(r.wrong_chars),
+          wpm: Number(r.wpm),
+          accuracy: Number(r.accuracy),
+          durationMs: Number(r.duration_ms),
+          won: Boolean(r.won),
+          maxCombo: Number(maxCombo),
+          stats,
+        },
+        xp: Number(r.xp),
+        coins: Number(r.coins),
+        best: Math.max(score, otherBest === undefined ? 0 : Number(otherBest)),
+        newBest: otherBest === undefined || score > Number(otherBest),
+      };
     },
 
     async finish(id: string, r: ArcadeResult): Promise<FinishOutcome> {
