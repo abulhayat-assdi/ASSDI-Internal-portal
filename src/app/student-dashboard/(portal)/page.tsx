@@ -7,6 +7,7 @@ import { getAllStudentNotices, StudentNotice } from "@/services/dashboardService
 import Link from "next/link";
 import { getStudentProfile, BatchStudent } from "@/services/studentService";
 import { currentlyDoingLabel } from "@/lib/currentlyDoing";
+import { getMyUpdateRequests } from "@/services/studentUpdateService";
 
 const AcademicCapIcon = ({ className }: { className: string }) => (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -36,16 +37,22 @@ export default function StudentDashboardOverview() {
     const [studentData, setStudentData] = useState<BatchStudent | null>(null);
     const [fetching, setFetching] = useState(true);
     const [studentNotices, setStudentNotices] = useState<StudentNotice[]>([]);
+    const [nameState, setNameState] = useState<"ok" | "needed" | "pending">("ok");
 
     useEffect(() => {
         const fetchMyData = async () => {
             try {
-                const [profile, notices] = await Promise.all([
+                const [profile, notices, myRequests] = await Promise.all([
                     getStudentProfile(),
-                    getAllStudentNotices()
+                    getAllStudentNotices(),
+                    getMyUpdateRequests(),
                 ]);
                 setStudentData(profile);
                 setStudentNotices(notices);
+                if (profile && !profile.nameConfirmedAt) {
+                    const namePending = myRequests.some(r => r.status === "pending" && "name" in (r.proposedChanges || {}));
+                    setNameState(namePending ? "pending" : "needed");
+                }
             } catch (err) {
                 console.error("Failed to fetch student dashboard data:", err);
             } finally {
@@ -89,6 +96,24 @@ export default function StudentDashboardOverview() {
                     </div>
                 </div>
             </div>
+
+            {/* English name: asked once, until confirmed or approved */}
+            {nameState === "needed" && (
+                <Link href="/student-dashboard/profile" className="block p-4 sm:p-5 bg-amber-50 border border-amber-200 rounded-2xl hover:bg-amber-100/70 transition-colors">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 className="font-bold text-amber-900">✏️ Edit your correct name</h3>
+                            <p className="text-sm text-amber-800 mt-0.5">আপনার পুরো নাম ইংরেজিতে লিখে দিন — সার্টিফিকেট ও পোর্টালের সব জায়গায় এই নামই ব্যবহার হবে।</p>
+                        </div>
+                        <span className="px-4 py-2 bg-amber-600 text-white text-sm font-bold rounded-xl text-center shrink-0">Edit Name →</span>
+                    </div>
+                </Link>
+            )}
+            {nameState === "pending" && (
+                <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl text-sm text-blue-800">
+                    ⏳ আপনার নাম সংশোধনের রিকোয়েস্ট Admin-এর অনুমোদনের অপেক্ষায় আছে।
+                </div>
+            )}
 
             {/* Quick Stats Grid */}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-6">

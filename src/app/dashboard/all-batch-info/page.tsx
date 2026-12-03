@@ -8,6 +8,23 @@ import { StudentBatchInfo, saveBatchInfo, getAllBatchInfo, updateStudentPhoto, d
 import Button from "@/components/ui/Button";
 import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel } from "@/lib/currentlyDoing";
 import RegistrationLockPanel from "@/components/students/RegistrationLockPanel";
+import toast from "react-hot-toast";
+import {
+    SHEET_COLUMNS,
+    SHEET_LABELS,
+    TEXT_COLUMNS,
+    parseDelimited,
+    detectHeader,
+    cleanSheetValue,
+    recordsFromTable,
+    excelCellToText,
+    relinkRowIds,
+    duplicateRolls,
+    normalizeDob,
+    type SheetColumn,
+    type GridRow,
+} from "@/lib/batchSheet";
+import { normalizePhone } from "@/lib/studentProfileFields";
 
 function toDriveImg(url: string): string {
     if (url && url.includes("drive.google.com") && url.includes("/d/")) {
@@ -111,16 +128,10 @@ interface OverviewStat {
     textColorB?: string;
 }
 
-const COLUMNS = [
-    "roll", "name", "phone", "dob", "educationalDegree", "category", "bloodGroup", "address",
-    "email", "nidBirthNo", "fatherName", "motherName", "permanentAddress",
-    "guardianName", "guardianPhone", "guardianEmail", "lastInstitute", "latestDegree", "gpaResult",
-    "currentDistrict", "homeDistrict", "tShirtSize", "courseGoal",
-    "courseStatus", "currentlyDoing", "companyName", "businessName", "salary",
-] as const;
+const COLUMNS = SHEET_COLUMNS;
 
 // Edit-grid column definitions: order, header label and default pixel width.
-// "__row" is the leading row-number column. The first four keys stay frozen
+// "__row" is the leading row-number column. Row #, Roll and Name stay frozen
 // (sticky) on desktop while the rest scroll horizontally; every column is
 // user-resizable via the drag handle on its header's right edge.
 const GRID_COLUMN_META: { key: string; label: string; width: number }[] = [
@@ -128,7 +139,7 @@ const GRID_COLUMN_META: { key: string; label: string; width: number }[] = [
     { key: "roll", label: "Roll", width: 90 },
     { key: "name", label: "Name", width: 200 },
     { key: "phone", label: "Phone", width: 150 },
-    { key: "dob", label: "Date of Birth", width: 130 },
+    { key: "dob", label: "Date of Birth", width: 150 },
     { key: "educationalDegree", label: "Educational Degree", width: 190 },
     { key: "category", label: "Category", width: 120 },
     { key: "bloodGroup", label: "Blood Group", width: 120 },
@@ -155,7 +166,7 @@ const GRID_COLUMN_META: { key: string; label: string; width: number }[] = [
     { key: "salary", label: "Salary / Income", width: 150 },
 ];
 
-const FROZEN_GRID_KEYS = ["__row", "roll", "name", "phone"];
+const FROZEN_GRID_KEYS = ["__row", "roll", "name"];
 const MIN_GRID_COL_WIDTH = 56;
 
 export default function AllBatchInfoPage() {
@@ -195,12 +206,17 @@ export default function AllBatchInfoPage() {
     // Grid Data State (replaces ref — React controls all re-renders)
     const MAX_ROWS = 200;
     const PAGE_SIZE = 50;
-    const [gridData, setGridData] = useState<Record<string, string>[]>([]);
+    const [gridData, setGridData] = useState<GridRow[]>([]);
     const [gridPage, setGridPage] = useState(0);
+    // Roll/name/phone of each loaded student by id — to show what changed and
+    // to re-link rows after a paste re-orders them.
+    const [gridOriginals, setGridOriginals] = useState<Record<string, { roll: string; name: string; phone: string }>>({});
+    const importInputRef = useRef<HTMLInputElement>(null);
+    const [importing, setImporting] = useState(false);
 
     const initializeEmptyRows = useCallback(() => {
         return Array.from({ length: MAX_ROWS }).map(() =>
-            Object.fromEntries(COLUMNS.map(c => [c, ""]))
+            Object.fromEntries([["__id", ""], ...COLUMNS.map(c => [c, ""])]) as GridRow
         );
     }, []);
 
@@ -377,6 +393,7 @@ export default function AllBatchInfoPage() {
         batchStudents.forEach((student, index) => {
             if (index < MAX_ROWS) {
                 newGrid[index] = {
+                    __id: student.id || "",
                     roll: student.roll || "",
                     name: student.name || "",
                     phone: student.phone || "",
@@ -409,6 +426,9 @@ export default function AllBatchInfoPage() {
             }
         });
         setGridData(newGrid);
+        setGridOriginals(Object.fromEntries(
+            batchStudents.filter(st => st.id).map(st => [st.id!, { roll: st.roll || "", name: st.name || "", phone: st.phone || "" }])
+        ));
         setGridPage(0);
         setIsSelectionModalOpen(false);
         setIsAddModalOpen(true);
@@ -419,6 +439,7 @@ export default function AllBatchInfoPage() {
         setIsEditingExisting(false);
         setIsAddingRunningBatch(isRunning);
         setGridData(initializeEmptyRows());
+        setGridOriginals({});
         setGridPage(0);
         setIsSelectionModalOpen(false);
         setIsAddModalOpen(true);
@@ -433,48 +454,174 @@ export default function AllBatchInfoPage() {
         });
     }, []);
 
+    // Paste from Excel / Google Sheets. Quoted cells (line breaks, tabs inside
+    // a cell) are parsed properly so values can't slide into other rows or
+    // columns; when the block starts with a header row, columns are matched by
+    // name instead of position; every value is cleaned for its column.
     const handlePaste = useCallback((e: React.ClipboardEvent<HTMLInputElement | HTMLSelectElement>, startRowIndex: number, startColKey: string) => {
-        e.preventDefault();
-
-        const clipboardData = e.clipboardData.getData('Text');
-        if (!clipboardData) return;
-
-        const pastedLines = clipboardData.split(/\r?\n/).filter(line => line.length > 0);
+        const text = e.clipboardData.getData("text/plain") || e.clipboardData.getData("Text");
+        if (!text) return;
         const startColIndex = (COLUMNS as readonly string[]).indexOf(startColKey);
         if (startColIndex === -1) return;
+        const table = parseDelimited(text);
+        // One value into a text cell: let the browser insert it at the cursor
+        // (Date of Birth / phone are tidied when the cell loses focus).
+        if (table.length === 1 && table[0].length === 1 && e.currentTarget.tagName !== "SELECT") return;
+        e.preventDefault();
 
-        // Update React state — let React update the DOM
+        const header = detectHeader(table[0] ?? []);
+        const body = header ? table.slice(1) : table;
+        const width = Math.max(0, ...body.map(r => r.length));
+        const keys: (SheetColumn | null)[] = Array.from({ length: width }, (_, ci) => {
+            if (header) {
+                const k = header[ci];
+                return k && k !== "__batch" ? k : null;
+            }
+            return (COLUMNS[startColIndex + ci] as SheetColumn | undefined) ?? null;
+        });
+        const coversRoll = keys.includes("roll");
+        const lost = keys.filter(k => !k).length;
+
         setGridData(prev => {
             const next = [...prev];
-            pastedLines.forEach((line, lineIndex) => {
-                const cells = line.split('\t');
-                const targetRowIndex = startRowIndex + lineIndex;
-                if (targetRowIndex >= MAX_ROWS) return;
-                cells.forEach((cellValue, cellIndex) => {
-                    const targetColIndex = startColIndex + cellIndex;
-                    if (targetColIndex < COLUMNS.length) {
-                        const fieldKey = COLUMNS[targetColIndex];
-                        next[targetRowIndex] = {
-                            ...next[targetRowIndex],
-                            [fieldKey]: fieldKey === "currentlyDoing" ? (normalizeCurrentlyDoing(cellValue) || cellValue) : cellValue,
-                        };
-                    }
+            const touched = new Set<number>();
+            body.forEach((cells, li) => {
+                const r = startRowIndex + li;
+                if (r >= MAX_ROWS) return;
+                const row = { ...next[r] };
+                cells.forEach((v, ci) => {
+                    const key = keys[ci];
+                    if (key) row[key] = cleanSheetValue(key, v);
                 });
+                next[r] = row;
+                touched.add(r);
             });
-            return next;
+            return coversRoll ? relinkRowIds(next, touched, gridOriginals) : next;
         });
 
-        // Navigate to the page where paste began
-        const pasteEndRow = startRowIndex + pastedLines.length - 1;
-        const targetPage = Math.floor(Math.min(pasteEndRow, MAX_ROWS - 1) / PAGE_SIZE);
-        setGridPage(targetPage);
-    }, []);
+        if (body.length > 1 || width > 1) {
+            const rowsOver = Math.max(0, startRowIndex + body.length - MAX_ROWS);
+            toast.success(
+                `Pasted ${body.length} row(s) × ${keys.filter(Boolean).length} column(s)` +
+                (header ? " — matched by header" : "") +
+                (lost ? `, ${lost} column(s) skipped` : "") +
+                (rowsOver ? `, ${rowsOver} row(s) beyond ${MAX_ROWS} skipped` : "")
+            );
+        }
+
+        const pasteEndRow = Math.max(startRowIndex, startRowIndex + body.length - 1);
+        setGridPage(Math.floor(Math.min(pasteEndRow, MAX_ROWS - 1) / PAGE_SIZE));
+    }, [gridOriginals]);
+
+    // Import an .xlsx / .csv file (e.g. the exported sheet after editing it in
+    // Excel). Columns are matched by header; rows merge into the grid by roll,
+    // new rolls fill the next empty rows. Blank cells don't erase grid values.
+    const handleImportFile = async (file: File) => {
+        setImporting(true);
+        try {
+            let parsed: ReturnType<typeof recordsFromTable> = null;
+            if (/\.csv$/i.test(file.name)) {
+                parsed = recordsFromTable(parseDelimited((await file.text()).replace(/^﻿/, ""), ","));
+            } else if (/\.xlsx$/i.test(file.name)) {
+                const { default: ExcelJS } = await import("exceljs");
+                const wb = new ExcelJS.Workbook();
+                await wb.xlsx.load(await file.arrayBuffer());
+                for (const ws of wb.worksheets) {
+                    const raw: unknown[][] = [];
+                    ws.eachRow({ includeEmpty: true }, (row, n) => {
+                        raw[n - 1] = (row.values as unknown[]).slice(1);
+                    });
+                    for (let i = 0; i < raw.length; i++) if (!raw[i]) raw[i] = [];
+                    let header: ReturnType<typeof detectHeader> = null;
+                    for (let h = 0; h < Math.min(raw.length, 30) && !header; h++) {
+                        header = detectHeader(raw[h].map(v => excelCellToText(v, null)));
+                    }
+                    if (!header) continue;
+                    const hdr = header;
+                    const table = raw.map(r =>
+                        Array.from({ length: Math.max(r.length, hdr.length) }, (_, i) => excelCellToText(r[i], hdr[i] ?? null))
+                    );
+                    parsed = recordsFromTable(table);
+                    if (parsed) break;
+                }
+            } else {
+                toast.error("শুধু .xlsx বা .csv ফাইল দিন।");
+                return;
+            }
+            if (!parsed || parsed.records.length === 0) {
+                toast.error("ফাইলে Roll / Name হেডারসহ কোনো ডাটা পাওয়া যায়নি।");
+                return;
+            }
+
+            const batch = newBatchName.trim();
+            const fromOtherBatch = batch ? parsed.records.filter(r => r.batch && r.batch !== batch).length : 0;
+            const records = parsed.records.filter(r => !batch || !r.batch || r.batch === batch);
+
+            const next = gridData.map(r => ({ ...r }));
+            const indexByRoll = new Map<string, number>();
+            next.forEach((r, i) => { if (r.roll?.trim()) indexByRoll.set(r.roll.trim().toLowerCase(), i); });
+            let updated = 0, added = 0, noRoom = 0;
+            const touched = new Set<number>();
+            for (const rec of records) {
+                const key = rec.roll?.trim().toLowerCase() ?? "";
+                let i = key ? indexByRoll.get(key) : undefined;
+                if (i === undefined) {
+                    i = next.findIndex(r => !r.roll?.trim() && !r.name?.trim());
+                    if (i < 0) { noRoom++; continue; }
+                    if (key) indexByRoll.set(key, i);
+                    added++;
+                } else {
+                    updated++;
+                }
+                for (const col of COLUMNS) {
+                    const v = rec[col];
+                    if (v) next[i][col] = v;
+                }
+                touched.add(i);
+            }
+            setGridData(relinkRowIds(next, touched, gridOriginals));
+            setGridPage(0);
+            toast.success(
+                `Imported: ${updated} updated, ${added} added` +
+                (fromOtherBatch ? `, ${fromOtherBatch} row(s) of other batches skipped` : "") +
+                (noRoom ? `, ${noRoom} skipped (grid full)` : ""),
+                { duration: 6000 }
+            );
+        } catch (err) {
+            console.error("Import failed", err);
+            toast.error("ফাইলটি পড়া যায়নি। Excel (.xlsx) বা CSV ফাইল দিন।");
+        } finally {
+            setImporting(false);
+            if (importInputRef.current) importInputRef.current.value = "";
+        }
+    };
+
+    // Rows with data but missing Roll or Name would be silently dropped on
+    // save, and a roll may appear only once — catch both before saving.
+    const checkGridRows = (): string | null => {
+        const partial: number[] = [];
+        gridData.forEach((row, i) => {
+            const hasRoll = !!row.roll?.trim();
+            const hasName = !!row.name?.trim();
+            const hasOther = COLUMNS.some(c => c !== "roll" && c !== "name" && (row[c] ?? "").trim() !== "");
+            if ((hasRoll || hasName || hasOther) && !(hasRoll && hasName)) partial.push(i + 1);
+        });
+        if (partial.length) {
+            return `এই সারিগুলোতে Roll বা Name নেই: ${partial.slice(0, 15).join(", ")}${partial.length > 15 ? " …" : ""}\nRoll ও Name দুটোই দিন, অথবা সারিটি খালি করুন।`;
+        }
+        const dupes = duplicateRolls(gridData.map(r => r.roll ?? "").filter(r => r.trim()));
+        if (dupes.length) return `একই রোল একাধিকবার আছে: ${dupes.join(", ")}`;
+        return null;
+    };
 
     const handleSaveBatchInfo = async () => {
         if (!newBatchName.trim()) {
             alert("Please enter a valid Batch Name.");
             return;
         }
+
+        const problem = checkGridRows();
+        if (problem) { alert(problem); return; }
 
         setIsAdding(true);
         try {
@@ -492,8 +639,9 @@ export default function AllBatchInfoPage() {
 
             const cleanData = validRows.map(row => ({
                 batchName: newBatchName,
-                roll: row.roll,
-                name: row.name,
+                id: row.__id || undefined,
+                roll: row.roll.trim(),
+                name: row.name.trim(),
                 phone: row.phone || "",
                 dob: row.dob || "",
                 educationalDegree: row.educationalDegree || "",
@@ -560,6 +708,9 @@ export default function AllBatchInfoPage() {
             return;
         }
 
+        const problem = checkGridRows();
+        if (problem) { alert(problem); return; }
+
         const ok = await confirm({ message: `Are you sure you want to mark ${newBatchName} as Completed? This will change the status of all missing/running students to 'Completed' and permanently delete all homework (assignment folders and submitted files) of this batch. Students' personal records are kept.`, variant: "warning" });
         if (ok) {
             setIsAdding(true);
@@ -584,8 +735,9 @@ export default function AllBatchInfoPage() {
 
                     return {
                         batchName: newBatchName,
-                        roll: row.roll,
-                        name: row.name,
+                        id: row.__id || undefined,
+                        roll: row.roll.trim(),
+                        name: row.name.trim(),
                         phone: row.phone || "",
                         dob: row.dob || "",
                         educationalDegree: row.educationalDegree || "",
@@ -628,125 +780,83 @@ export default function AllBatchInfoPage() {
         }
     };
 
+    // Export built to be edited in Excel and imported back: the student list is
+    // the first sheet with its header in row 1, header + Batch/Roll/Name frozen,
+    // an autofilter, and Roll/Phone/DOB/NID typed as text so Excel can't turn
+    // them into numbers, dates or ####. Empty fields stay empty (no "-").
     const executeExportExcel = async (batchName: string) => {
         try {
             // Loaded on demand — only paid for when an admin actually exports.
-            const XLSX = await import("xlsx");
+            const { default: ExcelJS } = await import("exceljs");
             const isAll = batchName === "all";
-            const currentExportStudents = isAll ? allStudents : allStudents.filter(s => s.batchName === batchName);
+            const currentExportStudents = (isAll ? allStudents : allStudents.filter(s => s.batchName === batchName))
+                .slice()
+                .sort((a, b) =>
+                    a.batchName.localeCompare(b.batchName, undefined, { numeric: true, sensitivity: "base" }) ||
+                    (a.roll || "").localeCompare(b.roll || "", undefined, { numeric: true, sensitivity: "base" })
+                );
 
-            // Calculate stats for this specific export
-            const expTotalStudents = currentExportStudents.length;
-            const expCompleted = currentExportStudents.filter(s => s.courseStatus === "Completed").length;
-            const expIncomplete = currentExportStudents.filter(s => s.courseStatus === "Incomplete").length;
-            const expExpelled = currentExportStudents.filter(s => s.courseStatus === "Expelled").length;
-            const expJob = currentExportStudents.filter(s => s.currentlyDoing === "Job").length;
-            const expBusiness = currentExportStudents.filter(s => s.currentlyDoing === "Business").length;
-            const expFurtherStudy = currentExportStudents.filter(s => isStudyingFurther(s.currentlyDoing)).length;
-            const expEarnings = currentExportStudents.reduce((sum, s) => sum + (Number(s.salary) || 0), 0);
+            const wb = new ExcelJS.Workbook();
+            const ws = wb.addWorksheet("Students", { views: [{ state: "frozen", xSplit: 3, ySplit: 1 }] });
 
-            const wb = XLSX.utils.book_new();
-            const sheetData: (string | number)[][] = [];
-
-            // 1. Overview Summary Header
-            sheetData.push(["Overview Summary", ""]);
-            sheetData.push(["Metric", "Value"]);
-            sheetData.push([isAll ? "Completed Batches" : "Batch Name", isAll ? uniqueBatchesCount : batchName]);
-            sheetData.push(["Total Student Admitted", expTotalStudents]);
-            sheetData.push(["Students Completed", expCompleted]);
-            sheetData.push(["Incomplete", expIncomplete]);
-            sheetData.push(["Expelled", expExpelled]);
-            sheetData.push(["Employed / Job", expJob]);
-            sheetData.push(["Doing Business", expBusiness]);
-            sheetData.push(["Studying Further", expFurtherStudy]);
-            sheetData.push(["Students Earning / Month", expEarnings]);
-
-            // Leave empty rows
-            sheetData.push([]);
-            sheetData.push([]);
-
-            // 2. Student List Header
-            sheetData.push(["Student List"]);
-            sheetData.push([
-                "Batch", "Roll", "Name", "Phone", "Date of Birth", "Educational Degree", "Category", "Blood Group",
-                "Address", "Email", "NID / Birth No", "Father Name", "Mother Name", "Permanent Address",
-                "Guardian Name", "Guardian Phone", "Guardian Email", "Last Institute", "Latest Degree", "GPA / Result",
-                "Current District", "Home District", "T-Shirt Size", "Course Goal",
-                "Status", "Currently", "Company Name", "Business Name", "Salary"
-            ]);
-
-            // 3. Student Data
-            currentExportStudents.forEach(s => {
-                sheetData.push([
-                    s.batchName || "-",
-                    s.roll || "-",
-                    s.name || "-",
-                    s.phone || "-",
-                    s.dob || "-",
-                    s.educationalDegree || "-",
-                    s.category || "-",
-                    s.bloodGroup || "-",
-                    s.address || "-",
-                    s.email || "-",
-                    s.nidBirthNo || "-",
-                    s.fatherName || "-",
-                    s.motherName || "-",
-                    s.permanentAddress || "-",
-                    s.guardianName || "-",
-                    s.guardianPhone || "-",
-                    s.guardianEmail || "-",
-                    s.lastInstitute || "-",
-                    s.latestDegree || "-",
-                    s.gpaResult || "-",
-                    s.currentDistrict || "-",
-                    s.homeDistrict || "-",
-                    s.tShirtSize || "-",
-                    s.courseGoal || "-",
-                    s.courseStatus || "-",
-                    currentlyDoingLabel(s.currentlyDoing) || "-",
-                    s.companyName || "-",
-                    s.businessName || "-",
-                    s.salary ? `৳ ${s.salary.toLocaleString()}` : "-"
-                ]);
-            });
-
-            const ws = XLSX.utils.aoa_to_sheet(sheetData);
-
-            ws['!cols'] = [
-                { wch: 18 }, // Batch / Metric
-                { wch: 15 }, // Roll / Value
-                { wch: 25 }, // Name
-                { wch: 15 }, // Phone
-                { wch: 14 }, // Date of Birth
-                { wch: 18 }, // Educational Degree
-                { wch: 12 }, // Category
-                { wch: 10 }, // Blood Group
-                { wch: 30 }, // Address
-                { wch: 26 }, // Email
-                { wch: 16 }, // NID / Birth No
-                { wch: 20 }, // Father Name
-                { wch: 20 }, // Mother Name
-                { wch: 30 }, // Permanent Address
-                { wch: 20 }, // Guardian Name
-                { wch: 15 }, // Guardian Phone
-                { wch: 22 }, // Last Institute
-                { wch: 16 }, // Latest Degree
-                { wch: 14 }, // GPA / Result
-                { wch: 16 }, // Current District
-                { wch: 16 }, // Home District
-                { wch: 10 }, // T-Shirt Size
-                { wch: 22 }, // Course Goal
-                { wch: 12 }, // Status
-                { wch: 18 }, // Currently
-                { wch: 20 }, // Company Name
-                { wch: 20 }, // Business Name
-                { wch: 15 }, // Salary
+            const widthOf = (key: string) => Math.max(10, Math.round((GRID_COLUMN_META.find(c => c.key === key)?.width ?? 120) / 7.5));
+            ws.columns = [
+                { header: "Batch", key: "batch", width: 14, style: { numFmt: "@" } },
+                ...COLUMNS.map(key => ({
+                    header: SHEET_LABELS[key],
+                    key,
+                    width: key === "dob" ? 14 : widthOf(key),
+                    style: (TEXT_COLUMNS as readonly string[]).includes(key) ? { numFmt: "@" } : {},
+                })),
             ];
 
-            XLSX.utils.book_append_sheet(wb, ws, "Batch Data");
+            currentExportStudents.forEach(s => {
+                const rec = s as unknown as Record<string, unknown>;
+                const row: Record<string, string | number> = { batch: s.batchName || "" };
+                for (const key of COLUMNS) {
+                    const v = rec[key];
+                    if (key === "salary") row[key] = Number(v) || "";
+                    else if (key === "currentlyDoing") row[key] = currentlyDoingLabel(v) || "";
+                    else if (key === "dob") row[key] = normalizeDob(v);
+                    else row[key] = v == null ? "" : String(v);
+                }
+                ws.addRow(row);
+            });
 
-            const fileName = `Batch_Data_${isAll ? 'All' : batchName}_${new Date().toISOString().split('T')[0]}.xlsx`;
-            XLSX.writeFile(wb, fileName);
+            const header = ws.getRow(1);
+            header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+            header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A5F" } };
+            header.alignment = { vertical: "middle" };
+            header.height = 20;
+            ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS.length + 1 } };
+
+            // Summary on its own sheet, so the student sheet stays importable.
+            const sum = wb.addWorksheet("Summary");
+            const count = (pred: (s: StudentBatchInfo) => boolean) => currentExportStudents.filter(pred).length;
+            sum.columns = [{ header: "Metric", key: "m", width: 28 }, { header: "Value", key: "v", width: 18 }];
+            sum.addRows([
+                { m: isAll ? "Completed Batches" : "Batch Name", v: isAll ? uniqueBatchesCount : batchName },
+                { m: "Total Student Admitted", v: currentExportStudents.length },
+                { m: "Students Completed", v: count(s => s.courseStatus === "Completed") },
+                { m: "Incomplete", v: count(s => s.courseStatus === "Incomplete") },
+                { m: "Expelled", v: count(s => s.courseStatus === "Expelled") },
+                { m: "Employed / Job", v: count(s => s.currentlyDoing === "Job") },
+                { m: "Doing Business", v: count(s => s.currentlyDoing === "Business") },
+                { m: "Studying Further", v: count(s => isStudyingFurther(s.currentlyDoing)) },
+                { m: "Students Earning / Month", v: currentExportStudents.reduce((t, s) => t + (Number(s.salary) || 0), 0) },
+            ]);
+            sum.getRow(1).font = { bold: true };
+
+            const buffer = await wb.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Batch_Data_${isAll ? "All" : batchName}_${new Date().toISOString().split("T")[0]}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
             setIsExportModalOpen(false);
         } catch (error) {
             console.error("Error exporting to Excel:", error);
@@ -1511,12 +1621,28 @@ export default function AllBatchInfoPage() {
                                 </div>
                             </div>
                             <div className="flex gap-4 items-center shrink-0">
+                                <input
+                                    ref={importInputRef}
+                                    type="file"
+                                    accept=".xlsx,.csv"
+                                    className="hidden"
+                                    onChange={e => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }}
+                                />
+                                <button
+                                    onClick={() => importInputRef.current?.click()}
+                                    disabled={importing}
+                                    title="Load an edited .xlsx / .csv — columns are matched by header, rows by roll"
+                                    className="text-[#1e3a5f] hover:bg-blue-50 text-sm font-medium px-3 py-1.5 border border-blue-200 rounded disabled:opacity-50"
+                                >
+                                    {importing ? "Importing..." : "Import Excel / CSV"}
+                                </button>
                                 <button onClick={async () => {
                                     const ok = await confirm({ message: 'Clear all grid data?', variant: "warning" });
                                     if (ok) {
                                         setGridData(initializeEmptyRows());
                                         setGridPage(0);
                                     }
+                                    // Ids are cleared with the rows; on save, rows are matched to students by roll.
                                 }} className="text-red-500 hover:text-red-700 text-sm font-medium px-3 py-1.5 border border-red-200 rounded">
                                     Clear Grid
                                 </button>
@@ -1550,7 +1676,7 @@ export default function AllBatchInfoPage() {
                                             return (
                                                 <th
                                                     key={c.key}
-                                                    className={`relative px-3 py-2 text-xs font-semibold text-white border border-[#2d5278] ${c.key === "__row" ? "text-center px-1" : "text-left"} ${frozen ? "md:sticky md:z-10 bg-[#1e3a5f]" : ""} ${c.key === "phone" ? "md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.35)]" : ""}`}
+                                                    className={`relative px-3 py-2 text-xs font-semibold text-white border border-[#2d5278] ${c.key === "__row" ? "text-center px-1" : "text-left"} ${frozen ? "md:sticky md:z-10 bg-[#1e3a5f]" : ""} ${c.key === "name" ? "md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.35)]" : ""}`}
                                                     style={frozen ? { left: frozenGridLeft[c.key] } : undefined}
                                                 >
                                                     <span className="block truncate pr-1">{c.label}</span>
@@ -1578,10 +1704,14 @@ export default function AllBatchInfoPage() {
                                                 </td>
                                                 {COLUMNS.map(col => {
                                                     const frozen = FROZEN_GRID_KEYS.includes(col);
+                                                    const orig = rowData.__id ? gridOriginals[rowData.__id] : undefined;
+                                                    const was = orig && (col === "roll" || col === "name" || col === "phone") ? orig[col] : undefined;
+                                                    const changed = was !== undefined && was !== (rowData[col] ?? "");
                                                     return (
                                                     <td
                                                         key={col}
-                                                        className={`p-0 border border-gray-200${frozen ? " bg-inherit md:sticky md:z-10" : ""}${col === "phone" ? " md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.18)]" : ""}`}
+                                                        title={changed ? `Was: ${was || "(empty)"} — will be updated everywhere on save` : undefined}
+                                                        className={`p-0 border border-gray-200${frozen ? " md:sticky md:z-10" : ""}${changed ? " bg-amber-100" : frozen ? " bg-inherit" : ""}${col === "name" ? " md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.18)]" : ""}`}
                                                         style={frozen ? { left: frozenGridLeft[col] } : undefined}
                                                     >
                                                         {col === "courseStatus" ? (
@@ -1650,7 +1780,14 @@ export default function AllBatchInfoPage() {
                                                             <input
                                                                 type="text"
                                                                 value={rowData[col] ?? ""}
+                                                                title={rowData[col] || undefined}
+                                                                placeholder={col === "dob" ? "YYYY-MM-DD" : undefined}
                                                                 onChange={e => handleCellChange(absoluteIdx, col, e.target.value)}
+                                                                onBlur={e => {
+                                                                    const v = e.target.value;
+                                                                    const clean = col === "dob" ? normalizeDob(v) : (col === "phone" || col === "guardianPhone") ? normalizePhone(v) : v;
+                                                                    if (clean !== v) handleCellChange(absoluteIdx, col, clean);
+                                                                }}
                                                                 onPaste={(e) => handlePaste(e, absoluteIdx, col)}
                                                                 className="w-full p-2 bg-transparent text-sm focus:bg-blue-50 focus:ring-1 focus:ring-blue-400 outline-none"
                                                             />
@@ -1698,7 +1835,7 @@ export default function AllBatchInfoPage() {
                         </div>
 
                         <div className="p-4 border-t border-gray-100 flex justify-end gap-3 rounded-b-xl bg-white sticky bottom-0 z-10 shrink-0 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
-                            <span className="text-gray-500 text-sm hidden md:flex items-center mr-auto">Tip: You can paste data directly from Excel into the grid cells.</span>
+                            <span className="text-gray-500 text-xs hidden md:flex items-center mr-auto max-w-xl">Tip: Paste straight from Excel — copy the header row too and columns are matched by name. Changed Roll / Name / Phone cells are highlighted and update the student everywhere on save.</span>
                             <Button variant="outline" onClick={() => setIsAddModalOpen(false)}>Cancel</Button>
                             <Button onClick={handleSaveBatchInfo} disabled={isAdding} className="bg-[#059669] hover:bg-[#047857] text-white px-8">
                                 {isAdding ? "Saving Batch..." : "Save Batch Data"}

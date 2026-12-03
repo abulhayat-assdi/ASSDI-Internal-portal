@@ -23,6 +23,8 @@ export interface BatchStudent {
     isPublic?: boolean;
     completedAt?: string;
     createdAt?: string | Date;
+    /** When the student's English name was confirmed; null = still to ask. */
+    nameConfirmedAt?: string | Date | null;
     // Extended profile fields (from student form)
     email?: string;
     nidBirthNo?: string;

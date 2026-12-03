@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { useConfirm } from "@/contexts/ConfirmContext";
 
 type BatchFormEntry = {
   id: string;
@@ -41,6 +42,7 @@ type Submission = {
 };
 
 export default function BatchFormsAdminPage() {
+  const confirm = useConfirm();
   const [forms, setForms] = useState<BatchFormEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState("");
@@ -53,6 +55,9 @@ export default function BatchFormsAdminPage() {
   const [selectedSub, setSelectedSub] = useState<Submission | null>(null);
   const [adminNote, setAdminNote] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending");
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState("");
 
   const fetchForms = useCallback(async () => {
     setLoading(true);
@@ -87,6 +92,7 @@ export default function BatchFormsAdminPage() {
 
   async function loadSubmissions(batchName: string, status: string) {
     setSubsLoading(true);
+    setChecked(new Set());
     const res = await fetch(
       `/api/admin/student-form-submissions?batchName=${encodeURIComponent(batchName)}&status=${status}`
     );
@@ -96,6 +102,7 @@ export default function BatchFormsAdminPage() {
 
   function openBatch(batchName: string) {
     setViewBatch(batchName);
+    setBulkMessage("");
     setStatusFilter("pending");
     loadSubmissions(batchName, "pending");
   }
@@ -119,6 +126,45 @@ export default function BatchFormsAdminPage() {
       if (viewBatch) loadSubmissions(viewBatch, statusFilter);
       fetchForms();
     }
+  }
+
+  function toggleChecked(id: string) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  // Approve / reject many at once. `ids` empty + approve = every pending
+  // submission of the open batch ("Approve all").
+  async function handleBulk(action: "approve" | "reject", ids: string[]) {
+    if (!viewBatch) return;
+    if (action === "approve" && ids.length === 0) {
+      const ok = await confirm({ message: `${viewBatch}-এর সব pending submission approve করবেন?`, variant: "warning" });
+      if (!ok) return;
+    }
+    setBulkBusy(true);
+    setBulkMessage("");
+    const res = await fetch("/api/admin/student-form-submissions/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ids.length ? { action, ids } : { action, batchName: viewBatch }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBulkBusy(false);
+    if (!res.ok) {
+      setBulkMessage(data.error || "কাজটি সম্পন্ন হয়নি।");
+      return;
+    }
+    const failed = (data.results || []).filter((r: { ok: boolean }) => !r.ok);
+    setBulkMessage(
+      `${data.done} টি ${action === "approve" ? "approve" : "reject"} হয়েছে` +
+        (failed.length ? `, ${failed.length} টি হয়নি (${Array.from(new Set(failed.map((f: { error?: string }) => f.error))).join("; ")})` : "")
+    );
+    loadSubmissions(viewBatch, statusFilter);
+    fetchForms();
   }
 
   const Row = ({ label, value }: { label: string; value: string }) =>
@@ -234,6 +280,48 @@ export default function BatchFormsAdminPage() {
               </div>
             </div>
 
+            {statusFilter === "pending" && submissions.length > 0 && (
+              <div className="px-5 pt-4 flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mr-2 select-none">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 accent-green-600"
+                    checked={checked.size === submissions.length}
+                    onChange={() =>
+                      setChecked(checked.size === submissions.length ? new Set() : new Set(submissions.map((s) => s.id)))
+                    }
+                  />
+                  সব সিলেক্ট ({checked.size}/{submissions.length})
+                </label>
+                <button
+                  disabled={bulkBusy || checked.size === 0}
+                  onClick={() => handleBulk("approve", Array.from(checked))}
+                  className="text-sm px-3 py-1.5 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 disabled:opacity-50"
+                >
+                  ✓ Approve selected
+                </button>
+                <button
+                  disabled={bulkBusy || checked.size === 0}
+                  onClick={() => handleBulk("reject", Array.from(checked))}
+                  className="text-sm px-3 py-1.5 rounded-lg border border-red-200 text-red-600 font-semibold hover:bg-red-50 disabled:opacity-50"
+                >
+                  ✗ Reject selected
+                </button>
+                <button
+                  disabled={bulkBusy}
+                  onClick={() => handleBulk("approve", [])}
+                  className="ml-auto text-sm px-4 py-1.5 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {bulkBusy ? "অপেক্ষা করুন..." : `✓✓ Approve All (${submissions.length})`}
+                </button>
+              </div>
+            )}
+            {bulkMessage && (
+              <div className="mx-5 mt-3 px-3 py-2 rounded-lg text-sm bg-emerald-50 text-emerald-800 border border-emerald-200">
+                {bulkMessage}
+              </div>
+            )}
+
             <div className="p-5">
               {subsLoading ? (
                 <p className="text-gray-400 text-center py-8">লোড হচ্ছে...</p>
@@ -249,7 +337,17 @@ export default function BatchFormsAdminPage() {
                       className="border border-gray-100 rounded-xl p-4 flex items-center justify-between gap-3 hover:bg-gray-50 cursor-pointer"
                       onClick={() => { setSelectedSub(s); setAdminNote(""); }}
                     >
-                      <div>
+                      <div className="flex items-center gap-3">
+                        {s.status === "pending" && (
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 accent-green-600"
+                            checked={checked.has(s.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => toggleChecked(s.id)}
+                            aria-label={`Select ${s.name}`}
+                          />
+                        )}
                         <span className="font-semibold text-gray-800">{s.name}</span>
                         <span className="text-gray-400 text-sm ml-2">Roll: {s.roll}</span>
                       </div>

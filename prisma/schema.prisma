@@ -806,6 +806,9 @@ model BatchStudent {
   // When the course status last moved to a blocking value, for the notice
   // shown to the student and for the admin's own records.
   accessBlockedAt      DateTime?        @map("access_blocked_at")
+  // When the student confirmed (or an admin approved) their name as written
+  // in English. Null means the portal still asks them for it.
+  nameConfirmedAt      DateTime?        @map("name_confirmed_at")
   createdAt            DateTime         @default(now()) @map("created_at")
   completedAt          DateTime?        @map("completed_at")
 
