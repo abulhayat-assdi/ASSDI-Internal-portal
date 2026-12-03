@@ -21,6 +21,7 @@ import {
     validateTotalCopies,
     type StaffLoanAction,
 } from "./rules";
+import { BULK_MAX_ROWS, bookKey, validateBulkRows, type BulkRowInput } from "./bulk";
 
 export const LIBRARY_FEATURE = "library";
 
@@ -525,6 +526,79 @@ export async function updateBook(courseId: string, bookId: unknown, input: BookI
         }
         return tx.libraryBook.update({ where: { id: book.id }, data });
     }, LOCKING_TX);
+}
+
+/**
+ * Adds many books at once from an uploaded Excel/CSV (parsed in the browser).
+ * Everything is re-validated here and saved in one transaction: either every
+ * row goes in or none does. A book that already exists (same title + author,
+ * case-insensitive) gets the file's copies added to its total; an archived
+ * match is brought back to the shelf.
+ */
+export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRows: unknown) {
+    insist(Array.isArray(rawRows) && rawRows.length > 0, "ফাইলে কোনো বই পাওয়া যায়নি।");
+    insist(rawRows.length <= BULK_MAX_ROWS, `একবারে সর্বোচ্চ ${BULK_MAX_ROWS}টি সারি আপলোড করা যাবে।`);
+
+    const { rows, errors } = validateBulkRows(rawRows as (BulkRowInput & { line?: number })[]);
+    insist(
+        errors.length === 0,
+        errors
+            .slice(0, 5)
+            .map((e) => `সারি ${e.line}: ${e.error}`)
+            .join(" ") + (errors.length > 5 ? ` (আরও ${errors.length - 5}টি ভুল)` : "")
+    );
+    insist(rows.length > 0, "ফাইলে কোনো বই পাওয়া যায়নি।");
+
+    return withCourseContext(
+        ctx(courseId),
+        async (tx) => {
+            const existing = await tx.libraryBook.findMany({
+                where: { courseId },
+                select: { id: true, title: true, author: true, category: true, description: true, isArchived: true },
+                // Prefer a book on the shelf over an archived one with the same name.
+                orderBy: [{ isArchived: "desc" }, { createdAt: "asc" }],
+            });
+            const byKey = new Map(existing.map((b) => [bookKey(b.title, b.author), b]));
+
+            let created = 0;
+            let updated = 0;
+            let copiesAdded = 0;
+            const toCreate: Prisma.LibraryBookCreateManyInput[] = [];
+
+            for (const row of rows) {
+                copiesAdded += row.copies;
+                const match = byKey.get(bookKey(row.title, row.author));
+                if (match) {
+                    updated++;
+                    await tx.libraryBook.update({
+                        where: { id: match.id },
+                        data: {
+                            totalCopies: { increment: row.copies },
+                            isArchived: false,
+                            ...(!match.category && row.category ? { category: row.category } : {}),
+                            ...(!match.description && row.description ? { description: row.description } : {}),
+                        },
+                    });
+                } else {
+                    created++;
+                    toCreate.push({
+                        courseId,
+                        title: row.title,
+                        author: row.author || null,
+                        category: row.category || null,
+                        description: row.description || null,
+                        totalCopies: row.copies,
+                        createdBy: actor.id,
+                        createdByName: actorName(actor),
+                    });
+                }
+            }
+            if (toCreate.length) await tx.libraryBook.createMany({ data: toCreate });
+
+            return { created, updated, copiesAdded };
+        },
+        { maxWait: 10_000, timeout: 60_000 }
+    );
 }
 
 /** Deleting is allowed only for a book that was never requested (a typo). */

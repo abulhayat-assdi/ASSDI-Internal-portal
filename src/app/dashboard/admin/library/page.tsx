@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isOverdue, statusLabel, LOAN_STATUSES } from "@/lib/library/rules";
 import { BookCover, DueText, Modal, StatusBadge, formatDate, formatDateTime, inputClass } from "@/components/library/libraryUi";
+import BulkImport from "@/components/library/BulkImport";
 
 type Book = {
     id: string;
@@ -609,6 +610,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
 
     return (
         <section className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6">
+            <BulkImport books={books} onDone={onChanged} onError={onError} />
             <div className="flex flex-col sm:flex-row gap-2 mb-4">
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="বই খুঁজুন…" className={`${inputClass} sm:flex-1`} />
                 <label className="flex items-center gap-2 text-sm text-slate-600 px-1 whitespace-nowrap">
