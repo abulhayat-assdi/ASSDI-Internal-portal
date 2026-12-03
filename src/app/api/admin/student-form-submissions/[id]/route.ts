@@ -4,6 +4,7 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isAdmin } from "@/lib/auth";
+import { reviewFormSubmission } from "@/lib/studentFormApproval";
 
 // PATCH /api/admin/student-form-submissions/[id]
 export async function PATCH(
@@ -23,52 +24,18 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
-  const result = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
-    const sub = await tx.studentFormSubmission.findUnique({ where: { id, courseId } });
-    if (!sub) return null;
-
-    if (action === "approve") {
-      await tx.batchStudent.updateMany({
-        where: { courseId, batchName: sub.batchName, roll: sub.roll },
-        data: {
-          phone: sub.phone || undefined,
-          dob: sub.dob || undefined,
-          bloodGroup: sub.bloodGroup || undefined,
-          address: sub.presentAddress || undefined,
-          educationalDegree: sub.latestDegree || undefined,
-          email: sub.email || undefined,
-          nidBirthNo: sub.nidBirthNo || undefined,
-          fatherName: sub.fatherName || undefined,
-          motherName: sub.motherName || undefined,
-          permanentAddress: sub.permanentAddress || undefined,
-          guardianName: sub.guardianName || undefined,
-          guardianPhone: sub.guardianPhone || undefined,
-          guardianEmail: sub.guardianEmail || undefined,
-          lastInstitute: sub.lastInstitute || undefined,
-          latestDegree: sub.latestDegree || undefined,
-          gpaResult: sub.gpaResult || undefined,
-          currentDistrict: sub.currentDistrict || undefined,
-          homeDistrict: sub.homeDistrict || undefined,
-          tShirtSize: sub.tShirtSize || undefined,
-          courseGoal: sub.courseGoal || undefined,
-          category: sub.category === "Alim" || sub.category === "General" ? sub.category : undefined,
-        },
-      });
-
-      await tx.studentFormSubmission.update({
-        where: { id, courseId },
-        data: { status: "approved", reviewedAt: new Date(), adminNote: adminNote || null },
-      });
-      return "approved" as const;
+  try {
+    const outcome = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
+      reviewFormSubmission(tx, courseId, id, action, adminNote)
+    );
+    if (!outcome.ok) {
+      const status = outcome.error === "Submission not found" ? 404 : 400;
+      return NextResponse.json({ error: outcome.error }, { status });
     }
-
-    await tx.studentFormSubmission.update({
-      where: { id, courseId },
-      data: { status: "rejected", reviewedAt: new Date(), adminNote: adminNote || null },
-    });
-    return "rejected" as const;
-  });
-
-  if (!result) return NextResponse.json({ error: "Submission not found" }, { status: 404 });
-  return NextResponse.json({ success: true, action: result });
+    await outcome.afterCommit?.();
+    return NextResponse.json({ success: true, action: action === "approve" ? "approved" : "rejected" });
+  } catch (error) {
+    console.error("[student-form-submissions PATCH]", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
 }

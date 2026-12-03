@@ -16,6 +16,8 @@ export interface BatchStudent {
     companyName?: string;
     businessName?: string;
     salary: number;
+    /** When the student's English name was confirmed; null = still to ask. */
+    nameConfirmedAt?: string | null;
 }
 
 export const getStudentProfile = async (): Promise<BatchStudent | null> => {

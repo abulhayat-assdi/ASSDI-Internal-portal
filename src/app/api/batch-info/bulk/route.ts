@@ -7,6 +7,9 @@ import { cleanupBatchLeaveAttachments } from "@/lib/leaveCleanup";
 import { purgeBatchHomework, deleteHomeworkFiles, type HomeworkPurgeResult } from "@/lib/homeworkPurge";
 import { logHomeworkActivity } from "@/lib/homeworkLog";
 import { normalizeCurrentlyDoing } from "@/lib/currentlyDoing";
+import { normalizePhone } from "@/lib/studentProfileFields";
+import { duplicateRolls } from "@/lib/batchSheet";
+import { propagateStudentIdentity, syncTypingGameRoll } from "@/lib/studentIdentity";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -82,6 +85,17 @@ export async function POST(req: NextRequest) {
             return bType === "Completed" ? CourseStatus.Completed : CourseStatus.Running;
         };
 
+        // Every row needs a roll and a name, and a roll may appear only once.
+        const rolls = students.map((s: Record<string, unknown>) => String(s.roll ?? "").trim());
+        if (rolls.some((r: string) => !r) || students.some((s: Record<string, unknown>) => !String(s.name ?? "").trim())) {
+            return NextResponse.json({ error: "Every row needs a Roll and a Name." }, { status: 400 });
+        }
+        const dupes = duplicateRolls(rolls);
+        if (dupes.length) {
+            return NextResponse.json({ error: `Duplicate roll in the sheet: ${dupes.join(", ")}` }, { status: 400 });
+        }
+
+        const rollMoves: { userIds: string[]; roll: string }[] = [];
         let homeworkPurge: HomeworkPurgeResult | null = null;
 
         const completedAtDate = completedAt ? new Date(completedAt) : batchType === "Completed" ? new Date() : null;
@@ -124,79 +138,124 @@ export async function POST(req: NextRequest) {
                 }
             }
 
-            await Promise.all(
-                students.map(async (s: Record<string, unknown>) => {
-                    const roll = String(s.roll);
-                    const data = {
-                        batchId: batch!.id,
-                        batchName,
-                        name: String(s.name),
-                        phone: String(s.phone || ""),
-                        address: String(s.address || ""),
-                        dob: s.dob ? String(s.dob) : null,
-                        educationalDegree: s.educationalDegree ? String(s.educationalDegree) : null,
-                        category: mapCategory(s.category as string),
-                        bloodGroup: s.bloodGroup ? String(s.bloodGroup) : null,
-                        courseStatus: mapCourseStatus(s.courseStatus as string, batchType),
-                        currentlyDoing: mapCurrentlyDoing(s.currentlyDoing as string),
-                        companyName: String(s.companyName || ""),
-                        businessName: String(s.businessName || ""),
-                        salary: Number(s.salary) || 0,
-                        batchType: batchType === "Completed" ? BatchType.Completed : BatchType.Running,
-                        isPublic: (s.isPublic as boolean) ?? true,
-                        completedAt: completedAtDate,
-                        // Form-collected fields
-                        email: s.email ? String(s.email) : null,
-                        nidBirthNo: s.nidBirthNo ? String(s.nidBirthNo) : null,
-                        fatherName: s.fatherName ? String(s.fatherName) : null,
-                        motherName: s.motherName ? String(s.motherName) : null,
-                        permanentAddress: s.permanentAddress ? String(s.permanentAddress) : null,
-                        guardianName: s.guardianName ? String(s.guardianName) : null,
-                        guardianPhone: s.guardianPhone ? String(s.guardianPhone) : null,
-                        guardianEmail: s.guardianEmail ? String(s.guardianEmail).trim().toLowerCase() : null,
-                        lastInstitute: s.lastInstitute ? String(s.lastInstitute) : null,
-                        latestDegree: s.latestDegree ? String(s.latestDegree) : null,
-                        gpaResult: s.gpaResult ? String(s.gpaResult) : null,
-                        currentDistrict: s.currentDistrict ? String(s.currentDistrict) : null,
-                        homeDistrict: s.homeDistrict ? String(s.homeDistrict) : null,
-                        tShirtSize: s.tShirtSize ? String(s.tShirtSize) : null,
-                        courseGoal: s.courseGoal ? String(s.courseGoal) : null,
-                    };
-
-                    // Stamp the moment access closes (or reopens) so the
-                    // student and the admin both see when it happened. The
-                    // block itself is driven by courseStatus — see
-                    // @/lib/studentAccess.
-                    const existing = await tx.batchStudent.findUnique({
-                        where: { courseId_batchName_roll: { courseId, batchName, roll } },
-                        select: { courseStatus: true, accessBlockedAt: true },
-                    });
-                    const nowBlocked = isBlockingStatus(data.courseStatus);
-                    const wasBlocked = existing ? isBlockingStatus(existing.courseStatus) : false;
-                    const accessBlockedAt = nowBlocked
-                        ? (wasBlocked ? existing!.accessBlockedAt : new Date())
-                        : null;
-
-                    await tx.batchStudent.upsert({
-                        where: { courseId_batchName_roll: { courseId, batchName, roll } },
-                        create: { ...data, courseId, roll, accessBlockedAt },
-                        update: { ...data, accessBlockedAt },
-                    });
-                })
-            );
-
-            // Remove students from this batch that were not in the submitted list
-            const providedRolls = students.map((s: Record<string, unknown>) => String(s.roll));
-            await tx.batchStudent.deleteMany({
-                where: {
-                    courseId,
-                    batchName,
-                    roll: { notIn: providedRolls },
-                },
+            // Match every submitted row to a stored student: by its id first
+            // (so a corrected roll/name updates that student instead of
+            // creating a new one and deleting the old), then by roll.
+            const existingRows = await tx.batchStudent.findMany({ where: { courseId, batchName } });
+            const byId = new Map(existingRows.map((r) => [r.id, r]));
+            const byRoll = new Map(existingRows.map((r) => [r.roll, r]));
+            const claimed = new Set<string>();
+            const matched: (typeof existingRows[number] | null)[] = students.map((s: Record<string, unknown>) => {
+                const id = typeof s.id === "string" ? s.id : "";
+                const row = id ? byId.get(id) : undefined;
+                if (row && !claimed.has(row.id)) { claimed.add(row.id); return row; }
+                return null;
             });
-        }, { timeout: 60_000, maxWait: 10_000 });
+            students.forEach((s: Record<string, unknown>, i: number) => {
+                if (matched[i]) return;
+                const row = byRoll.get(String(s.roll).trim());
+                if (row && !claimed.has(row.id)) { claimed.add(row.id); matched[i] = row; }
+            });
 
-        // Rows are committed; now the uploaded files themselves.
+            const buildData = (s: Record<string, unknown>) => {
+                const data = {
+                    batchId: batch!.id,
+                    batchName,
+                    name: String(s.name).replace(/\s+/g, " ").trim(),
+                    phone: normalizePhone(s.phone),
+                    address: String(s.address || ""),
+                    dob: s.dob ? String(s.dob) : null,
+                    educationalDegree: s.educationalDegree ? String(s.educationalDegree) : null,
+                    category: mapCategory(s.category as string),
+                    bloodGroup: s.bloodGroup ? String(s.bloodGroup) : null,
+                    courseStatus: mapCourseStatus(s.courseStatus as string, batchType),
+                    currentlyDoing: mapCurrentlyDoing(s.currentlyDoing as string),
+                    companyName: String(s.companyName || ""),
+                    businessName: String(s.businessName || ""),
+                    salary: Number(s.salary) || 0,
+                    batchType: batchType === "Completed" ? BatchType.Completed : BatchType.Running,
+                    isPublic: (s.isPublic as boolean) ?? true,
+                    completedAt: completedAtDate,
+                    // Form-collected fields
+                    email: s.email ? String(s.email) : null,
+                    nidBirthNo: s.nidBirthNo ? String(s.nidBirthNo) : null,
+                    fatherName: s.fatherName ? String(s.fatherName) : null,
+                    motherName: s.motherName ? String(s.motherName) : null,
+                    permanentAddress: s.permanentAddress ? String(s.permanentAddress) : null,
+                    guardianName: s.guardianName ? String(s.guardianName) : null,
+                    guardianPhone: normalizePhone(s.guardianPhone) || null,
+                    guardianEmail: s.guardianEmail ? String(s.guardianEmail).trim().toLowerCase() : null,
+                    lastInstitute: s.lastInstitute ? String(s.lastInstitute) : null,
+                    latestDegree: s.latestDegree ? String(s.latestDegree) : null,
+                    gpaResult: s.gpaResult ? String(s.gpaResult) : null,
+                    currentDistrict: s.currentDistrict ? String(s.currentDistrict) : null,
+                    homeDistrict: s.homeDistrict ? String(s.homeDistrict) : null,
+                    tShirtSize: s.tShirtSize ? String(s.tShirtSize) : null,
+                    courseGoal: s.courseGoal ? String(s.courseGoal) : null,
+                };
+                return data;
+            };
+
+            // Students no longer on the sheet leave the batch.
+            const removedIds = existingRows.filter((r) => !claimed.has(r.id)).map((r) => r.id);
+            if (removedIds.length) {
+                await tx.batchStudent.deleteMany({ where: { courseId, id: { in: removedIds } } });
+            }
+
+            // Roll changes go through a temporary roll first, so swaps
+            // (5↔6) never collide on the unique (batch, roll) key — neither on
+            // the student rows nor on the copies in other tables.
+            const moving = students
+                .map((s: Record<string, unknown>, i: number) => ({ row: matched[i], roll: String(s.roll).trim() }))
+                .filter((m: { row: typeof existingRows[number] | null; roll: string }) => m.row && m.row.roll !== m.roll);
+            const parkedRoll = new Map<string, string>();
+            for (const m of moving) {
+                const tmp = `__moving_${m.row!.id}`;
+                await tx.batchStudent.update({ where: { id: m.row!.id }, data: { roll: tmp } });
+                await propagateStudentIdentity(tx, {
+                    courseId, batchName, studentId: m.row!.id, fromRoll: m.row!.roll, toRoll: tmp,
+                });
+                parkedRoll.set(m.row!.id, tmp);
+            }
+
+            for (let i = 0; i < students.length; i++) {
+                const s = students[i] as Record<string, unknown>;
+                const roll = String(s.roll).trim();
+                const data = buildData(s);
+                const row = matched[i];
+
+                // Stamp the moment access closes (or reopens) so the
+                // student and the admin both see when it happened. The
+                // block itself is driven by courseStatus — see
+                // @/lib/studentAccess.
+                const nowBlocked = isBlockingStatus(data.courseStatus);
+                const wasBlocked = row ? isBlockingStatus(row.courseStatus) : false;
+                const accessBlockedAt = nowBlocked ? (wasBlocked ? row!.accessBlockedAt : new Date()) : null;
+
+                if (!row) {
+                    await tx.batchStudent.create({ data: { ...data, courseId, roll, accessBlockedAt } });
+                    continue;
+                }
+
+                await tx.batchStudent.update({ where: { id: row.id }, data: { ...data, roll, accessBlockedAt } });
+                const fromRoll = parkedRoll.get(row.id) ?? row.roll;
+                const nameChanged = data.name !== row.name;
+                const phoneChanged = data.phone !== row.phone;
+                if (fromRoll !== roll || nameChanged || phoneChanged) {
+                    const userIds = await propagateStudentIdentity(tx, {
+                        courseId, batchName, studentId: row.id, fromRoll, toRoll: roll,
+                        name: nameChanged ? data.name : undefined,
+                        phone: phoneChanged ? data.phone : undefined,
+                    });
+                    if (row.roll !== roll && userIds.length) rollMoves.push({ userIds, roll });
+                }
+            }
+        }, { timeout: 120_000, maxWait: 10_000 });
+
+        // Rows are committed: the typing game's copy of moved rolls.
+        for (const m of rollMoves) await syncTypingGameRoll(m.userIds, m.roll);
+
+        // Now the uploaded files themselves.
         const purge = homeworkPurge as HomeworkPurgeResult | null;
         if (purge && purge.filePaths.length > 0) {
             await deleteHomeworkFiles(purge.filePaths);

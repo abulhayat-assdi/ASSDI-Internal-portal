@@ -1,5 +1,5 @@
 // ============================================================
-// studentUpdateService — All Firestore calls replaced with API calls
+// studentUpdateService — student profile correction requests
 // ============================================================
 
 export interface StudentUpdateRequest {
@@ -8,34 +8,9 @@ export interface StudentUpdateRequest {
     studentName: string;
     studentBatchName: string;
     studentRoll: string;
-    proposedChanges: Partial<{
-        phone: string;
-        address: string;
-        dob: string;
-        educationalDegree: string;
-        category: "Alim" | "General" | "";
-        bloodGroup: string;
-        email: string;
-        nidBirthNo: string;
-        fatherName: string;
-        motherName: string;
-        permanentAddress: string;
-        guardianName: string;
-        guardianPhone: string;
-        guardianEmail: string;
-        lastInstitute: string;
-        latestDegree: string;
-        gpaResult: string;
-        currentDistrict: string;
-        homeDistrict: string;
-        tShirtSize: string;
-        courseGoal: string;
-        courseStatus: string;
-        currentlyDoing: string;
-        companyName: string;
-        businessName: string;
-        salary: string;
-    }>;
+    /** { field: proposed value } — see STUDENT_EDITABLE_FIELDS */
+    proposedChanges: Record<string, string>;
+    /** { field: value at the time of the request } */
     currentData: Record<string, unknown>;
     status: "pending" | "approved" | "rejected";
     submittedAt: string | Date;
@@ -44,51 +19,59 @@ export interface StudentUpdateRequest {
     adminNote?: string;
 }
 
-export const submitUpdateRequest = async (
-    studentUid: string,
-    studentName: string,
-    batchName: string,
-    roll: string,
-    proposedChanges: StudentUpdateRequest["proposedChanges"],
-    currentData: Record<string, unknown>
-): Promise<void> => {
+export interface BulkReviewResult {
+    done: number;
+    failed: number;
+    results: { id: string; ok: boolean; error?: string }[];
+}
+
+async function errorOf(res: Response, fallback: string): Promise<Error> {
+    const data = await res.json().catch(() => null);
+    return new Error(data?.error || fallback);
+}
+
+/** Student: send (or add to) a correction request. Only changed fields are kept. */
+export const submitUpdateRequest = async (proposedChanges: Record<string, string>): Promise<void> => {
     const res = await fetch("/api/student/update-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentUid, studentName, batchName, roll, proposedChanges, currentData }),
+        body: JSON.stringify({ proposedChanges }),
     });
-    if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to submit update request.");
-    }
+    if (!res.ok) throw await errorOf(res, "Failed to submit update request.");
 };
 
+/** Student: their own requests, newest first. */
+export const getMyUpdateRequests = async (): Promise<StudentUpdateRequest[]> => {
+    const res = await fetch("/api/student/update-request", { cache: "no-store" });
+    if (!res.ok) return [];
+    return res.json();
+};
+
+/** Student: the name on record is already correct and in English. */
+export const confirmMyName = async (): Promise<void> => {
+    const res = await fetch("/api/student/name-confirm", { method: "POST" });
+    if (!res.ok) throw await errorOf(res, "Could not confirm the name.");
+};
+
+/** Admin: every request in the course. */
 export const getAllUpdateRequests = async (): Promise<StudentUpdateRequest[]> => {
     const res = await fetch("/api/student/update-request", { cache: "no-store" });
     if (!res.ok) return [];
     return res.json();
 };
 
-export const approveUpdateRequest = async (requestId: string, reviewerName: string): Promise<void> => {
+async function review(requestIds: string[], action: "approve" | "reject", adminNote?: string): Promise<BulkReviewResult> {
     const res = await fetch("/api/student/update-request", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, action: "approve", reviewerName }),
+        body: JSON.stringify({ requestIds, action, adminNote }),
     });
-    if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw new Error(data?.error || "Failed to approve update request.");
-    }
-};
+    if (!res.ok) throw await errorOf(res, `Failed to ${action} request.`);
+    return res.json();
+}
 
-export const rejectUpdateRequest = async (requestId: string, reviewerName: string, adminNote: string): Promise<void> => {
-    const res = await fetch("/api/student/update-request", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, action: "reject", reviewerName, adminNote }),
-    });
-    if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw new Error(data?.error || "Failed to reject update request.");
-    }
-};
+/** Admin: approve one or many requests; each applies independently. */
+export const approveUpdateRequests = (requestIds: string[]) => review(requestIds, "approve");
+
+/** Admin: reject one or many requests with an optional note for the student. */
+export const rejectUpdateRequests = (requestIds: string[], adminNote: string) => review(requestIds, "reject", adminNote);
