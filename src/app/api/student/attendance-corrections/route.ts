@@ -50,6 +50,7 @@ export async function GET(req: NextRequest) {
                 date: true,
                 currentStatus: true,
                 requestedStatus: true,
+                approvedStatus: true,
                 reason: true,
                 status: true,
                 reviewNote: true,

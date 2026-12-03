@@ -25,6 +25,30 @@ export function correctionOptions(current: AttendanceStatus): AttendanceStatus[]
     return ATTENDANCE_STATUSES.filter((s) => s !== current);
 }
 
+/**
+ * What an approved correction sets the day to unless the reviewer picks
+ * otherwise. A day the student only claims after the fact is taken as Late
+ * by default; the reviewer can still choose Present, On Leave or Absent.
+ */
+export const DEFAULT_CORRECTION_APPROVAL_STATUS: AttendanceStatus = 'LATE';
+
+/** Order the reviewer's dropdown lists the statuses in (default first). */
+export const CORRECTION_APPROVAL_OPTIONS: readonly AttendanceStatus[] = ['LATE', 'PRESENT', 'EXCUSED', 'ABSENT'];
+
+/**
+ * The status an approved correction actually put on the record. Approvals
+ * made before the reviewer could choose have no approvedStatus and applied
+ * what the student asked for.
+ */
+export function effectiveCorrectionStatus(r: {
+    status: string;
+    requestedStatus: AttendanceStatus;
+    approvedStatus?: AttendanceStatus | null;
+}): AttendanceStatus | null {
+    if (r.status !== 'APPROVED') return null;
+    return r.approvedStatus ?? r.requestedStatus;
+}
+
 export const CORRECTION_STATUS_LABELS = {
     PENDING: 'Pending',
     APPROVED: 'Approved',

@@ -333,7 +333,8 @@ export function notifyStudentOfAttendanceCorrection(decision: {
     studentName: string;
     approved: boolean;
     date: string;
-    requestedLabel: string;
+    /** The status the day was set to on approval (the reviewer's choice). */
+    appliedLabel: string | null;
     reviewNote?: string | null;
 }): void {
     const { approved } = decision;
@@ -367,7 +368,7 @@ export function notifyStudentOfAttendanceCorrection(decision: {
                             `${decision.studentName} (রোল ${decision.roll}),`,
                             `তারিখ: ${decision.date}`,
                             approved
-                                ? `এই দিনের হাজিরা এখন "${decision.requestedLabel}" হিসেবে ধরা হয়েছে।`
+                                ? `এই দিনের হাজিরা এখন "${decision.appliedLabel}" হিসেবে ধরা হয়েছে।`
                                 : 'এই দিনের হাজিরা আগের মতোই আছে।',
                             decision.reviewNote ? `মন্তব্য: ${decision.reviewNote}` : null,
                         ]

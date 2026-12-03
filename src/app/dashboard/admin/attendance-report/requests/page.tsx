@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { ATTENDANCE_LABELS, CORRECTION_STATUS_LABELS } from "@/lib/attendance";
+import {
+    ATTENDANCE_LABELS,
+    CORRECTION_APPROVAL_OPTIONS,
+    CORRECTION_STATUS_LABELS,
+    DEFAULT_CORRECTION_APPROVAL_STATUS,
+    effectiveCorrectionStatus,
+} from "@/lib/attendance";
 import type { AttendanceCorrectionStatus, AttendanceStatus } from "@prisma/client";
 
 interface CorrectionRequest {
@@ -13,6 +19,7 @@ interface CorrectionRequest {
     studentName: string;
     currentStatus: AttendanceStatus;
     requestedStatus: AttendanceStatus;
+    approvedStatus: AttendanceStatus | null;
     reason: string;
     status: AttendanceCorrectionStatus;
     reviewedByName: string | null;
@@ -51,6 +58,8 @@ export default function AttendanceRequestsPage() {
     const [loading, setLoading] = useState(true);
 
     const [notes, setNotes] = useState<Record<string, string>>({});
+    // What each pending request will be approved as; Late until changed.
+    const [approveAs, setApproveAs] = useState<Record<string, AttendanceStatus>>({});
     const [deciding, setDeciding] = useState<string | null>(null);
 
     const load = useCallback(async () => {
@@ -73,18 +82,24 @@ export default function AttendanceRequestsPage() {
     }, [load]);
 
     const decide = async (r: CorrectionRequest, decision: "APPROVED" | "REJECTED") => {
+        const approvedStatus = approveAs[r.id] ?? DEFAULT_CORRECTION_APPROVAL_STATUS;
         setDeciding(r.id);
         try {
             const res = await fetch("/api/admin/attendance-corrections", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: r.id, decision, reviewNote: (notes[r.id] ?? "").trim() }),
+                body: JSON.stringify({
+                    id: r.id,
+                    decision,
+                    ...(decision === "APPROVED" ? { approvedStatus } : {}),
+                    reviewNote: (notes[r.id] ?? "").trim(),
+                }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "সিদ্ধান্ত সেভ করা যায়নি।");
             toast.success(
                 decision === "APPROVED"
-                    ? `মঞ্জুর হয়েছে — ${r.date} এখন ${ATTENDANCE_LABELS[r.requestedStatus]}`
+                    ? `মঞ্জুর হয়েছে — ${r.date} এখন ${ATTENDANCE_LABELS[approvedStatus]}`
                     : "আবেদন নাকচ করা হয়েছে"
             );
         } catch (e) {
@@ -101,8 +116,9 @@ export default function AttendanceRequestsPage() {
             <div>
                 <h1 className="text-2xl font-bold text-slate-800">হাজিরা সংশোধনের আবেদন</h1>
                 <p className="text-slate-500 text-sm mt-1">
-                    ছাত্ররা কোনো দিনের হাজিরা ভুল মনে করলে এখানে আবেদন আসে। মঞ্জুর করলে সেই দিনের রেকর্ড
-                    সাথে সাথে বদলে যায়; নাকচ করলে রেকর্ড আগের মতোই থাকে।
+                    ছাত্ররা কোনো দিনের হাজিরা ভুল মনে করলে এখানে আবেদন আসে। মঞ্জুর করার সময় দিনটি কী হিসেবে
+                    ধরা হবে (Late / Present / On Leave / Absent) বেছে নিন — ডিফল্ট Late। মঞ্জুর করলে সেই দিনের
+                    রেকর্ড সাথে সাথে বদলে যায়; নাকচ করলে রেকর্ড আগের মতোই থাকে।
                 </p>
             </div>
 
@@ -148,7 +164,16 @@ export default function AttendanceRequestsPage() {
                                         <span className="font-mono">{r.date}</span> ·{" "}
                                         {ATTENDANCE_LABELS[r.currentStatus]} →{" "}
                                         <strong>{ATTENDANCE_LABELS[r.requestedStatus]}</strong>
+                                        <span className="text-slate-400"> (চাওয়া হয়েছে)</span>
                                     </p>
+                                    {(() => {
+                                        const applied = effectiveCorrectionStatus(r);
+                                        return applied ? (
+                                            <p className="text-sm text-emerald-700 mt-0.5">
+                                                মঞ্জুর হয়েছে: <strong>{ATTENDANCE_LABELS[applied]}</strong> হিসেবে
+                                            </p>
+                                        ) : null;
+                                    })()}
                                 </div>
                                 <span
                                     className={`shrink-0 text-xs font-medium px-2.5 py-1 rounded-full ${REQUEST_BADGE[r.status]}`}
@@ -169,6 +194,27 @@ export default function AttendanceRequestsPage() {
 
                             {r.status === "PENDING" && (
                                 <div className="flex flex-col sm:flex-row gap-2">
+                                    <label className="flex items-center gap-2 text-sm text-slate-600 shrink-0">
+                                        <span>মঞ্জুর হবে:</span>
+                                        <select
+                                            required
+                                            aria-label="কী হিসেবে মঞ্জুর হবে"
+                                            value={approveAs[r.id] ?? DEFAULT_CORRECTION_APPROVAL_STATUS}
+                                            onChange={(e) =>
+                                                setApproveAs((a) => ({
+                                                    ...a,
+                                                    [r.id]: e.target.value as AttendanceStatus,
+                                                }))
+                                            }
+                                            className="border border-slate-200 rounded-lg px-2 py-2 text-sm font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                        >
+                                            {CORRECTION_APPROVAL_OPTIONS.map((s) => (
+                                                <option key={s} value={s}>
+                                                    {ATTENDANCE_LABELS[s]}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
                                     <input
                                         type="text"
                                         value={notes[r.id] ?? ""}
