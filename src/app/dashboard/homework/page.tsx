@@ -99,7 +99,7 @@ export default function HomeworkViewPage() {
     // Form states
     const [isCreatingAssignment, setIsCreatingAssignment] = useState(false);
     const [assignmentTitle, setAssignmentTitle] = useState("");
-    const [assignmentBatch, setAssignmentBatch] = useState("all");
+    const [assignmentBatch, setAssignmentBatch] = useState("");
     const [assignmentDeadline, setAssignmentDeadline] = useState("");
     const [assignmentDeadlineTime, setAssignmentDeadlineTime] = useState("");
     const [assignmentMarksEnabled, setAssignmentMarksEnabled] = useState(false);
@@ -278,7 +278,7 @@ export default function HomeworkViewPage() {
             });
             setIsCreatingAssignment(false);
             setAssignmentTitle("");
-            setAssignmentBatch("all");
+            setAssignmentBatch("");
             setAssignmentDeadline("");
             setAssignmentDeadlineTime("");
             setAssignmentMarksEnabled(false);
@@ -1374,11 +1374,19 @@ export default function HomeworkViewPage() {
                                     onChange={e => setAssignmentBatch(e.target.value)}
                                     className="w-full px-4 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-[#059669] focus:outline-none bg-white"
                                 >
-                                    <option value="all">🌐 All Batches</option>
+                                    <option value="" disabled>— ব্যাচ বেছে নিন —</option>
+                                    <option value="all">🌐 All Batches (সব চলমান ব্যাচের সবাই ইমেইল পাবে)</option>
                                     {allBatches.map(b => (
                                         <option key={b} value={b}>{b}</option>
                                     ))}
                                 </select>
+                                {assignmentBatch && (
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        {assignmentBatch === "all"
+                                            ? "ইমেইল যাবে সব চলমান ব্যাচের ছাত্রদের কাছে।"
+                                            : `ইমেইল যাবে শুধু ${assignmentBatch} ব্যাচের ছাত্রদের কাছে।`}
+                                    </p>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-sm font-semibold text-gray-700 mb-1">Deadline Date <span className="text-red-500">*</span></label>

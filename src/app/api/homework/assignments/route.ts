@@ -88,7 +88,22 @@ export async function POST(req: NextRequest) {
 
     try {
         const body = await req.json();
-        const { teacherUid, teacherName, title, deadlineDate, batchName } = body;
+        const { teacherUid, teacherName, title, deadlineDate } = body;
+        // The target batch decides who is emailed, so it must be chosen on
+        // purpose: a real batch of this course, or "all" picked explicitly.
+        // A missing/blank value used to fall through to every student.
+        const batchName = typeof body.batchName === "string" ? body.batchName.trim() : "";
+        if (!batchName) {
+            return NextResponse.json({ error: "কোন ব্যাচের জন্য হোমওয়ার্ক, সেটি বেছে নিন।" }, { status: 400 });
+        }
+        if (batchName !== "all") {
+            const batch = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
+                tx.batch.findUnique({ where: { courseId_name: { courseId, name: batchName } }, select: { id: true } })
+            );
+            if (!batch) {
+                return NextResponse.json({ error: `"${batchName}" নামে কোনো ব্যাচ নেই।` }, { status: 400 });
+            }
+        }
         const deadlineTime = normalizeDeadlineTime(body.deadlineTime);
         const marksEnabled = body.marksEnabled === true;
         let totalMarks: number | null = null;
@@ -153,6 +168,9 @@ export async function PATCH(req: NextRequest) {
         const data: Record<string, unknown> = {};
         for (const key of ["title", "batchName", "deadlineDate"] as const) {
             if (typeof body[key] === "string") data[key] = body[key];
+        }
+        if ("batchName" in data && !String(data.batchName).trim()) {
+            return NextResponse.json({ error: "কোন ব্যাচের জন্য হোমওয়ার্ক, সেটি বেছে নিন।" }, { status: 400 });
         }
         // "" (cleared in the form) must become NULL, and junk must not reach the column.
         if ("deadlineTime" in body) data.deadlineTime = normalizeDeadlineTime(body.deadlineTime);
