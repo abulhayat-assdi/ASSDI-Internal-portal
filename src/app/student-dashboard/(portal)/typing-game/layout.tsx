@@ -39,14 +39,24 @@ export default async function StudentLayout({
   // DO NOTHING throughout fn_provision_from_asm) and cheap after the first
   // call, so it's safe to call on every layout render rather than tracking
   // "have we already provisioned this session" separately.
+  // PostgREST returns errors instead of throwing, so check `error` too.
+  // A failed provisioning leaves NO profile row, and getCurrentActor then
+  // defaults the status to "active" — the student would see a working page
+  // where every save answers FORBIDDEN. Detect that and show the notice.
+  let provisionFailed = false;
   if (client) {
     try {
-      await client.rpc("fn_provision_from_asm");
+      const { error } = await client.rpc("fn_provision_from_asm");
+      if (error) {
+        console.error("[typing-game] fn_provision_from_asm failed:", session.userId, error.message);
+        const prof = await client.from("profiles").select("id").eq("id", session.userId).maybeSingle();
+        provisionFailed = !prof.error && !prof.data;
+      }
     } catch (err) {
       console.error("[typing-game] fn_provision_from_asm failed:", err);
     }
   }
-  const actor = client ? await getCurrentActor(client) : null;
+  const actor = client && !provisionFailed ? await getCurrentActor(client) : null;
   if (!actor || actor.status !== "active") {
     return (
       <div className="tap-scope min-h-screen bg-canvas">
