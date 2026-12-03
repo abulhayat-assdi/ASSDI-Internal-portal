@@ -17,23 +17,24 @@ export function isInRollCall(courseStatus?: string | null): boolean {
     return !(ROLL_CALL_EXCLUDED_STATUSES as readonly string[]).includes(courseStatus ?? '');
 }
 
+/** The order correction dropdowns list statuses in, for students and reviewers alike. */
+export const CORRECTION_APPROVAL_OPTIONS: readonly AttendanceStatus[] = ['LATE', 'PRESENT', 'EXCUSED', 'ABSENT'];
+
 /**
  * What a student may ask a day to be changed to: any status other than the
  * one already on the record.
  */
 export function correctionOptions(current: AttendanceStatus): AttendanceStatus[] {
-    return ATTENDANCE_STATUSES.filter((s) => s !== current);
+    return CORRECTION_APPROVAL_OPTIONS.filter((s) => s !== current);
 }
 
 /**
- * What an approved correction sets the day to unless the reviewer picks
- * otherwise. A day the student only claims after the fact is taken as Late
- * by default; the reviewer can still choose Present, On Leave or Absent.
+ * What the reviewer's dropdown starts on: the status the student chose when
+ * applying. The reviewer can still approve it as any other status.
  */
-export const DEFAULT_CORRECTION_APPROVAL_STATUS: AttendanceStatus = 'LATE';
-
-/** Order the reviewer's dropdown lists the statuses in (default first). */
-export const CORRECTION_APPROVAL_OPTIONS: readonly AttendanceStatus[] = ['LATE', 'PRESENT', 'EXCUSED', 'ABSENT'];
+export function defaultApprovalStatus(r: { requestedStatus: AttendanceStatus }): AttendanceStatus {
+    return r.requestedStatus;
+}
 
 /**
  * The status an approved correction actually put on the record. Approvals

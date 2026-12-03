@@ -2,18 +2,25 @@ import { describe, expect, it } from "vitest";
 import {
     ATTENDANCE_STATUSES,
     CORRECTION_APPROVAL_OPTIONS,
-    DEFAULT_CORRECTION_APPROVAL_STATUS,
+    correctionOptions,
+    defaultApprovalStatus,
     effectiveCorrectionStatus,
 } from "./attendance";
 
 describe("attendance correction approval status", () => {
-    it("defaults to Late and lists it first", () => {
-        expect(DEFAULT_CORRECTION_APPROVAL_STATUS).toBe("LATE");
-        expect(CORRECTION_APPROVAL_OPTIONS[0]).toBe("LATE");
+    it("pre-selects what the student asked for", () => {
+        expect(defaultApprovalStatus({ requestedStatus: "LATE" })).toBe("LATE");
+        expect(defaultApprovalStatus({ requestedStatus: "EXCUSED" })).toBe("EXCUSED");
+        expect(defaultApprovalStatus({ requestedStatus: "ABSENT" })).toBe("ABSENT");
     });
 
-    it("offers every attendance status exactly once", () => {
+    it("offers the reviewer every attendance status exactly once", () => {
         expect([...CORRECTION_APPROVAL_OPTIONS].sort()).toEqual([...ATTENDANCE_STATUSES].sort());
+    });
+
+    it("lets the student ask for any status but the one on record", () => {
+        expect(correctionOptions("ABSENT")).toEqual(["LATE", "PRESENT", "EXCUSED"]);
+        expect(correctionOptions("LATE")).toEqual(["PRESENT", "EXCUSED", "ABSENT"]);
     });
 
     it("uses the reviewer's choice when one was made", () => {

@@ -32,8 +32,9 @@ describe('who is on the roll call', () => {
 
 describe('what a correction request may ask for', () => {
     it('offers every status except the one already on the record', () => {
-        expect(correctionOptions('ABSENT')).toEqual(['PRESENT', 'LATE', 'EXCUSED']);
-        expect(correctionOptions('PRESENT')).toEqual(['ABSENT', 'LATE', 'EXCUSED']);
+        // Same order as the reviewer's dropdown: Late, Present, On Leave, Absent.
+        expect(correctionOptions('ABSENT')).toEqual(['LATE', 'PRESENT', 'EXCUSED']);
+        expect(correctionOptions('PRESENT')).toEqual(['LATE', 'EXCUSED', 'ABSENT']);
     });
 });
 

@@ -63,7 +63,7 @@ export default function StudentAttendancePage() {
     // The day the student clicked, and whether its correction form is open.
     const [selected, setSelected] = useState<string | null>(null);
     const [formOpen, setFormOpen] = useState(false);
-    const [requestedStatus, setRequestedStatus] = useState<AttendanceStatus>("PRESENT");
+    const [requestedStatus, setRequestedStatus] = useState<AttendanceStatus | "">("");
     const [reason, setReason] = useState("");
     const [submitting, setSubmitting] = useState(false);
 
@@ -108,11 +108,16 @@ export default function StudentAttendancePage() {
     };
 
     const openForm = (e: Entry) => {
-        setRequestedStatus(correctionOptions(e.status)[0]);
+        // No preset: the student has to say which status the day should be.
+        setRequestedStatus("");
         setFormOpen(true);
     };
 
     const submit = async (e: Entry) => {
+        if (!requestedStatus) {
+            toast.error("সঠিক অবস্থা বেছে নিন (Late / Present / On Leave / Absent)।");
+            return;
+        }
         if (reason.trim().length < 5) {
             toast.error("কারণ লিখুন (কমপক্ষে ৫ অক্ষর)।");
             return;
@@ -245,15 +250,19 @@ export default function StudentAttendancePage() {
                                                     </p>
                                                     <div>
                                                         <label className="block text-xs text-slate-500 mb-1">
-                                                            সঠিক অবস্থা
+                                                            সঠিক অবস্থা <span className="text-red-500">*</span>
                                                         </label>
                                                         <select
+                                                            required
                                                             value={requestedStatus}
                                                             onChange={(ev) =>
                                                                 setRequestedStatus(ev.target.value as AttendanceStatus)
                                                             }
                                                             className="w-full sm:w-60 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                                         >
+                                                            <option value="" disabled>
+                                                                — বেছে নিন —
+                                                            </option>
                                                             {correctionOptions(e.status).map((s) => (
                                                                 <option key={s} value={s}>
                                                                     {ATTENDANCE_LABELS[s]}
