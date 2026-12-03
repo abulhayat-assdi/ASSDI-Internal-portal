@@ -926,6 +926,10 @@ model AttendanceCorrectionRequest {
   // What the record said when the student applied.
   currentStatus   AttendanceStatus           @map("current_status")
   requestedStatus AttendanceStatus           @map("requested_status")
+  // What the reviewer actually set the day to on approval (they pick it;
+  // Late by default). NULL on rejected/pending rows and on approvals made
+  // before this column existed, which applied requestedStatus.
+  approvedStatus  AttendanceStatus?          @map("approved_status")
   reason          String
   status          AttendanceCorrectionStatus @default(PENDING)
   reviewedByUid   String?                    @map("reviewed_by_uid")

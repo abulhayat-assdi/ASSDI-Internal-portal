@@ -33,6 +33,7 @@ interface CorrectionRequest {
     date: string;
     currentStatus: AttendanceStatus;
     requestedStatus: AttendanceStatus;
+    approvedStatus: AttendanceStatus | null;
     reason: string;
     status: AttendanceCorrectionStatus;
     reviewNote: string | null;
@@ -315,6 +316,15 @@ export default function StudentAttendancePage() {
                                         {ATTENDANCE_LABELS[r.currentStatus]} → {" "}
                                         <strong>{ATTENDANCE_LABELS[r.requestedStatus]}</strong>
                                     </p>
+                                    {r.status === "APPROVED" && (
+                                        <p className="text-xs text-emerald-700 mt-1">
+                                            মঞ্জুর হয়েছে:{" "}
+                                            <strong>
+                                                {ATTENDANCE_LABELS[r.approvedStatus ?? r.requestedStatus]}
+                                            </strong>{" "}
+                                            হিসেবে
+                                        </p>
+                                    )}
                                     <p className="text-xs text-slate-500 mt-1 break-words">{r.reason}</p>
                                     {r.reviewNote && (
                                         <p className="text-xs text-slate-500 mt-1">অ্যাডমিনের মন্তব্য: {r.reviewNote}</p>

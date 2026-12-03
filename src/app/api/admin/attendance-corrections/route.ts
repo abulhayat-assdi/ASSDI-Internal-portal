@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, hasRequiredPermission, isAdmin } from "@/lib/auth";
-import { ATTENDANCE_LABELS } from "@/lib/attendance";
+import { ATTENDANCE_LABELS, ATTENDANCE_STATUSES } from "@/lib/attendance";
 import { logActivity } from "@/lib/activityLog";
 import { notifyStudentOfAttendanceCorrection } from "@/lib/notifications";
 
@@ -14,11 +14,19 @@ function canReview(user: Parameters<typeof isAdmin>[0]) {
     return isAdmin(user) || hasRequiredPermission(user, "admin_attendance");
 }
 
-const decideSchema = z.object({
-    id: z.string().min(1),
-    decision: z.enum(["APPROVED", "REJECTED"]),
-    reviewNote: z.string().trim().max(300).default(""),
-});
+const decideSchema = z
+    .object({
+        id: z.string().min(1),
+        decision: z.enum(["APPROVED", "REJECTED"]),
+        // What the day becomes on approval. The reviewer must choose it
+        // (the screen pre-selects Late); it need not match what was asked.
+        approvedStatus: z.enum(ATTENDANCE_STATUSES).optional(),
+        reviewNote: z.string().trim().max(300).default(""),
+    })
+    .refine((d) => d.decision !== "APPROVED" || d.approvedStatus, {
+        message: "মঞ্জুর করার আগে হাজিরার স্ট্যাটাস বেছে নিন।",
+        path: ["approvedStatus"],
+    });
 
 /**
  * GET /api/admin/attendance-corrections?status=PENDING|APPROVED|REJECTED|ALL
@@ -75,6 +83,7 @@ export async function PATCH(req: NextRequest) {
     }
     const { id, decision, reviewNote } = parsed.data;
     const approved = decision === "APPROVED";
+    const approvedStatus = approved ? parsed.data.approvedStatus! : null;
 
     try {
         const result = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
@@ -84,6 +93,7 @@ export async function PATCH(req: NextRequest) {
                 where: { id, courseId, status: "PENDING" },
                 data: {
                     status: decision,
+                    approvedStatus,
                     reviewNote: reviewNote || null,
                     reviewedByUid: user.id,
                     reviewedByName: user.displayName,
@@ -96,10 +106,10 @@ export async function PATCH(req: NextRequest) {
                 return { error: "এই আবেদনের সিদ্ধান্ত আগেই দেওয়া হয়েছে।", status: 409 as const };
             }
 
-            if (approved) {
+            if (approvedStatus) {
                 await tx.attendanceRecord.upsert({
                     where: { sessionId_studentId: { sessionId: request.sessionId, studentId: request.studentId } },
-                    update: { status: request.requestedStatus },
+                    update: { status: approvedStatus },
                     // The roll call was re-saved without this student in the
                     // meantime; the approval still stands.
                     create: {
@@ -108,7 +118,7 @@ export async function PATCH(req: NextRequest) {
                         studentId: request.studentId,
                         roll: request.roll,
                         studentName: request.studentName,
-                        status: request.requestedStatus,
+                        status: approvedStatus,
                     },
                 });
             }
@@ -121,7 +131,7 @@ export async function PATCH(req: NextRequest) {
                 targetType: "attendance_correction_request",
                 targetId: request.id,
                 description: `${user.displayName} ${request.batchName} ব্যাচের রোল ${request.roll}-এর ${request.date} তারিখের হাজিরা সংশোধনের আবেদন ${
-                    approved ? "মঞ্জুর" : "নাকচ"
+                    approvedStatus ? `"${ATTENDANCE_LABELS[approvedStatus]}" হিসেবে মঞ্জুর` : "নাকচ"
                 } করেছেন`,
             });
 
@@ -141,7 +151,7 @@ export async function PATCH(req: NextRequest) {
             studentName: result.request.studentName,
             approved,
             date: result.request.date,
-            requestedLabel: ATTENDANCE_LABELS[result.request.requestedStatus],
+            appliedLabel: approvedStatus ? ATTENDANCE_LABELS[approvedStatus] : null,
             reviewNote: result.request.reviewNote,
         });
 
