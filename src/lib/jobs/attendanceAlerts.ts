@@ -2,6 +2,7 @@ import { withCourseContext } from '../db';
 import { isFeatureEnabled } from '../features';
 import { isMailConfigured, paragraphs, renderEmail, sendMail } from '../mailer';
 import { EMAIL_NOTIFICATIONS_FEATURE } from '../notifications';
+import { getEmailAlertSettings } from '../emailAlerts/settings';
 import { LOW_ATTENDANCE_THRESHOLD, tally, today } from '../attendance';
 import type { AttendanceStatus, Prisma } from '@prisma/client';
 
@@ -115,12 +116,7 @@ async function runForCourse(course: {
             select: { email: true, studentBatchName: true, studentRoll: true },
         });
 
-        const admins = await tx.user.findMany({
-            where: { courseId: course.id, role: 'admin', deletedAt: null },
-            select: { email: true },
-        });
-
-        return { sessions, records, students, logins, admins };
+        return { sessions, records, students, logins };
     });
 
     if (!data) return { ...base, skipped: 'no-data' };
@@ -218,7 +214,9 @@ async function runForCourse(course: {
         !state.lastDigestDate || daysBetween(state.lastDigestDate, todayStr) >= DIGEST_INTERVAL_DAYS;
 
     if (dueForDigest && (lowStudents.length > 0 || streakStudents.length > 0)) {
-        const adminAddresses = data.admins.map((a) => a.email).filter((e) => e?.includes('@'));
+        // Only the addresses the admin listed under Email Alerts, never every
+        // admin account of the course.
+        const adminAddresses = (await getEmailAlertSettings(course.id)).staffRecipients;
         if (adminAddresses.length) {
             const list = (rows: string[]) =>
                 rows.length ? `<ul style="margin:0 0 16px;padding-left:20px;">${rows.join('')}</ul>` : '';

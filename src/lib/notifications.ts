@@ -38,17 +38,19 @@ async function loadCourse(courseId: string): Promise<CourseMailContext | null> {
 /**
  * Student addresses for a course, optionally one batch.
  *
- * Two sources on purpose. `users` only has students who created a login, but
- * the roster (`batch_students`) holds everyone the admin enrolled, with the
- * address collected on the student information form. Mailing only registered
- * students would miss exactly the people a reminder is aimed at, so the two
- * are merged and de-duplicated.
+ * The roster (`batch_students`) decides WHO gets the mail: only students
+ * enrolled in the target batch, and only while they are still in the course.
+ * Their address is taken from the roster row and from their portal login, so
+ * a student who registered with a different email still hears about it —
+ * but a login only counts when its batch + roll is on that roster. That keeps
+ * a dropped student, or a login whose batch no longer matches, from getting
+ * another batch's homework.
  *
- * `batchName` of "all" (what the homework screens use for a course-wide
- * assignment) means everyone, same as leaving it out.
+ * `batchName` of "all" (an explicit course-wide homework / notice) means every
+ * batch that is currently running; a finished batch is not mailed.
  */
 async function studentEmails(courseId: string, batchName?: string | null): Promise<string[]> {
-    const scoped = batchName && batchName !== 'all' ? batchName : null;
+    const scoped = batchName && batchName !== 'all' ? batchName.trim() : null;
 
     const [users, roster] = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => [
         await tx.user.findMany({
@@ -58,20 +60,21 @@ async function studentEmails(courseId: string, batchName?: string | null): Promi
                 deletedAt: null,
                 ...(scoped ? { studentBatchName: scoped } : {}),
             },
-            select: { email: true },
+            select: { email: true, studentBatchName: true, studentRoll: true },
         }),
         await tx.batchStudent.findMany({
-            where: {
-                courseId,
-                // Someone who left the course should stop hearing from it.
-                courseStatus: { in: ['Running', 'Completed'] },
-                ...(scoped ? { batchName: scoped } : {}),
-            },
-            select: { email: true },
+            where: scoped
+                ? // Someone who left the course should stop hearing from it.
+                  { courseId, batchName: scoped, courseStatus: { in: ['Running', 'Completed'] } }
+                : { courseId, courseStatus: 'Running', batchType: 'Running', batch: { status: 'active' } },
+            select: { email: true, batchName: true, roll: true },
         }),
     ]);
 
-    const addresses = [...users, ...roster]
+    const enrolled = new Set(roster.map((r) => `${r.batchName}::${r.roll}`));
+    const linkedLogins = users.filter((u) => enrolled.has(`${u.studentBatchName}::${u.studentRoll}`));
+
+    const addresses = [...roster, ...linkedLogins]
         .map((r) => r.email?.trim().toLowerCase())
         .filter((e): e is string => Boolean(e) && e!.includes('@'));
 
