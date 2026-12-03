@@ -6,7 +6,7 @@ import {
     ATTENDANCE_LABELS,
     CORRECTION_APPROVAL_OPTIONS,
     CORRECTION_STATUS_LABELS,
-    DEFAULT_CORRECTION_APPROVAL_STATUS,
+    defaultApprovalStatus,
     effectiveCorrectionStatus,
 } from "@/lib/attendance";
 import type { AttendanceCorrectionStatus, AttendanceStatus } from "@prisma/client";
@@ -58,7 +58,7 @@ export default function AttendanceRequestsPage() {
     const [loading, setLoading] = useState(true);
 
     const [notes, setNotes] = useState<Record<string, string>>({});
-    // What each pending request will be approved as; Late until changed.
+    // What each pending request will be approved as; the student's choice until changed.
     const [approveAs, setApproveAs] = useState<Record<string, AttendanceStatus>>({});
     const [deciding, setDeciding] = useState<string | null>(null);
 
@@ -82,7 +82,7 @@ export default function AttendanceRequestsPage() {
     }, [load]);
 
     const decide = async (r: CorrectionRequest, decision: "APPROVED" | "REJECTED") => {
-        const approvedStatus = approveAs[r.id] ?? DEFAULT_CORRECTION_APPROVAL_STATUS;
+        const approvedStatus = approveAs[r.id] ?? defaultApprovalStatus(r);
         setDeciding(r.id);
         try {
             const res = await fetch("/api/admin/attendance-corrections", {
@@ -117,7 +117,7 @@ export default function AttendanceRequestsPage() {
                 <h1 className="text-2xl font-bold text-slate-800">হাজিরা সংশোধনের আবেদন</h1>
                 <p className="text-slate-500 text-sm mt-1">
                     ছাত্ররা কোনো দিনের হাজিরা ভুল মনে করলে এখানে আবেদন আসে। মঞ্জুর করার সময় দিনটি কী হিসেবে
-                    ধরা হবে (Late / Present / On Leave / Absent) বেছে নিন — ডিফল্ট Late। মঞ্জুর করলে সেই দিনের
+                    ধরা হবে (Late / Present / On Leave / Absent) বেছে নিন — ছাত্র যা চেয়েছে সেটাই আগে থেকে বাছা থাকে, দরকার হলে বদলে দিন। মঞ্জুর করলে সেই দিনের
                     রেকর্ড সাথে সাথে বদলে যায়; নাকচ করলে রেকর্ড আগের মতোই থাকে।
                 </p>
             </div>
@@ -199,7 +199,7 @@ export default function AttendanceRequestsPage() {
                                         <select
                                             required
                                             aria-label="কী হিসেবে মঞ্জুর হবে"
-                                            value={approveAs[r.id] ?? DEFAULT_CORRECTION_APPROVAL_STATUS}
+                                            value={approveAs[r.id] ?? defaultApprovalStatus(r)}
                                             onChange={(e) =>
                                                 setApproveAs((a) => ({
                                                     ...a,
