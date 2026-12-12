@@ -2,6 +2,8 @@
 // batchInfoService — All Firestore calls replaced with API calls
 // ============================================================
 
+import type { BatchDateRecord, BatchDates } from "@/lib/batchDates";
+
 export interface BatchStudent {
     id?: string;
     batchName: string;
@@ -123,6 +125,23 @@ export const findStudentByRoll = async (batchName: string, roll: string): Promis
 
 /** Alias for getAllBatchStudents */
 export const getAllBatchInfo = getAllBatchStudents;
+
+export async function getBatchDates(): Promise<BatchDateRecord[]> {
+    const res = await fetch("/api/batch-info/dates", { cache: "no-store" });
+    if (!res.ok) throw new Error("Could not load batch dates.");
+    return res.json();
+}
+
+export async function updateBatchDates(batchName: string, dates: BatchDates): Promise<BatchDateRecord> {
+    const res = await fetch("/api/batch-info/dates", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ batchName, ...dates }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not save batch dates.");
+    return data;
+}
 
 /** Save/upsert an entire batch (bulk) */
 export const saveBatchInfo = async (
