@@ -37,6 +37,15 @@ enum AttendanceStatus {
   ABSENT
   LATE
   EXCUSED
+  // Out on field work: an Official leave in the leave portal. Counted as
+  // attended and reported separately as "Field Practical".
+  FIELD
+}
+
+// What kind of roll call a session is. Several of each may be taken per day.
+enum AttendanceSessionKind {
+  CLASS
+  PRACTICE
 }
 
 enum ScheduleStatus {
@@ -188,6 +197,9 @@ enum QuizAttemptStatus {
 
 model Course {
   incubationPrograms IncubationProgram[]
+  leavePortalCourseMap LeavePortalCourseMap?
+  leavePortalBatchMaps LeavePortalBatchMap[]
+  leavePortalAccounts  LeavePortalAccount[]
   id           String       @id @default(cuid())
   slug         String       @unique
   name         String
@@ -759,6 +771,7 @@ model ClassSchedule {
 // ============================================================
 
 model Batch {
+  leavePortalMap LeavePortalBatchMap?
   id        String      @id @default(uuid())
   courseId  String      @map("course_id")
   name      String
@@ -851,32 +864,34 @@ model BatchStudent {
 // off it, so re-opening a roll call to correct it edits rows in place rather
 // than creating a second set for the same class.
 model AttendanceSession {
-  id          String   @id @default(uuid())
-  courseId    String   @map("course_id")
-  batchId     String   @map("batch_id")
-  batchName   String   @map("batch_name")
-  // "YYYY-MM-DD", the same convention classes and schedules use.
+  id          String                @id @default(uuid())
+  courseId    String                @map("course_id")
+  batchId     String                @map("batch_id")
+  batchName   String                @map("batch_name")
+  // "YYYY-MM-DD" in Asia/Dhaka, the same convention classes and schedules use.
   date        String
-  // Informational only — which class the roll call was taken in. Attendance
-  // is one roll call per batch per day, so this is not part of the key.
-  subject     String   @default("")
-  takenByUid  String   @map("taken_by_uid")
-  takenByName String   @map("taken_by_name")
-  note        String   @default("")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  // CLASS or PRACTICE. A batch can have any number of sessions a day: every
+  // roll call is its own session and counts on its own.
+  kind        AttendanceSessionKind @default(CLASS)
+  // The class topic (CLASS) or an optional label (PRACTICE). Reports group by it.
+  subject     String                @default("")
+  // When the roll call was taken: set by the server on the first save, never by the client.
+  takenAt     DateTime              @default(now()) @map("taken_at")
+  takenByUid  String                @map("taken_by_uid")
+  takenByName String                @map("taken_by_name")
+  note        String                @default("")
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
 
   course      Course                        @relation(fields: [courseId], references: [id], onDelete: Cascade)
   batch       Batch                         @relation(fields: [batchId], references: [id], onDelete: Cascade)
   records     AttendanceRecord[]
   corrections AttendanceCorrectionRequest[]
 
-  // One roll call per batch per day, whoever takes it: a second save for the
-  // same day updates the first instead of double-counting it.
-  @@unique([courseId, batchId, date])
   @@index([courseId])
   @@index([batchId])
   @@index([date])
+  @@index([courseId, batchId, date])
   @@map("attendance_sessions")
 }
 
@@ -2657,4 +2672,73 @@ model LibrarySettings {
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
   @@map("library_settings")
+}
+
+// ============================================================
+// LEAVE PORTAL (Gate-Access-Portal, external Supabase project)
+// ============================================================
+
+// Which leave-portal course a portal course is. Needed for staff (Teacher /
+// Incharge get that course) and as the default for its batches.
+model LeavePortalCourseMap {
+  id          String   @id @default(uuid())
+  courseId    String   @unique @map("course_id")
+  // courses.id (serial int) in the leave portal
+  lpCourseId  Int      @map("lp_course_id")
+  lpCourseName String  @default("") @map("lp_course_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@map("leave_portal_course_maps")
+}
+
+// Which leave-portal batch a portal batch is. Only mapped + enabled batches
+// are "integrated": their students get leave-portal accounts and SSO.
+model LeavePortalBatchMap {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  batchId       String   @unique @map("batch_id")
+  lpCourseId    Int      @map("lp_course_id")
+  // batches.id (serial int) and batches.number (1-100) in the leave portal
+  lpBatchId     Int      @map("lp_batch_id")
+  lpBatchNumber Int      @map("lp_batch_number")
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  batch  Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@map("leave_portal_batch_maps")
+}
+
+// One portal person <-> one leave-portal profile. Students are keyed by their
+// roster row (batch_students.id), staff by users.id.
+model LeavePortalAccount {
+  id             String    @id @default(uuid())
+  courseId       String    @map("course_id")
+  // "student" | "teacher" | "incharge"
+  kind           String
+  userId         String?   @map("user_id")
+  batchStudentId String?   @map("batch_student_id")
+  mobile         String    @default("")
+  // profiles.id (= auth.users.id) in the leave portal
+  lpUserId       String?   @map("lp_user_id")
+  // "LINKED" (found by mobile) | "CREATED" (made by us) | "ERROR"
+  status         String    @default("ERROR")
+  lastError      String    @default("") @map("last_error")
+  linkedAt       DateTime? @map("linked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@unique([courseId, batchStudentId])
+  @@index([lpUserId])
+  @@index([courseId, status])
+  @@map("leave_portal_accounts")
 }

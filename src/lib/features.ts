@@ -40,6 +40,8 @@ export const ALL_FEATURES: FeatureDefinition[] = [
     { key: 'contact_messages', label: 'Contact Messages', description: 'যোগাযোগ ফর্মের মেসেজ ইনবক্স', defaultEnabled: true },
     { key: 'library', label: 'Book Library', description: 'বই লাইব্রেরি — ছাত্ররা পোর্টাল থেকে বই নেওয়ার আবেদন করবে, অ্যাডমিন অ্যাপ্রুভ, ফেরত ও হিসাব রাখবে', defaultEnabled: false },
     { key: 'student_leaves', label: 'Student Leaves', description: 'ছাত্রদের ছুটির আবেদন দেখা ও ম্যানেজ করা', defaultEnabled: true },
+    // চালু করলে Student Leave / Leave Request পুরনো সিস্টেমের বদলে Leave Portal (Gate-Access-Portal) SSO দিয়ে খোলে।
+    { key: 'leave_portal', label: 'Leave Portal (Gate Access)', description: 'ছুটি ও গেট এন্ট্রি/এক্সিট — ইনস্টিটিউটের Leave Portal পোর্টালের লগইনেই খোলে; ফিল্ড ওয়ার্ক রিপোর্টে আসে', defaultEnabled: false },
     // নতুন ফিচার — ডিফল্ট OFF, সুপার-এডমিন টগল অন না করা পর্যন্ত কোনো কোর্সে দেখাবে না।
     { key: 'quiz', label: 'Quiz', description: 'ডায়নামিক MCQ/কুইজ ইঞ্জিন — শিক্ষক/এডমিন কুইজ তৈরি করবে, ছাত্র পোর্টাল থেকে দেবে' },
 ];
