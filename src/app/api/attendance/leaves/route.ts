@@ -4,14 +4,24 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, hasRequiredPermission, isAdmin } from "@/lib/auth";
-import { isValidDate } from "@/lib/attendance";
+import { isValidDate, today } from "@/lib/attendance";
+import { presenceMoment } from "@/lib/attendanceSession";
+import { isLeavePortalActive, presenceAt } from "@/lib/leavePortal/feed";
+
+type AwayItem = { studentId: string; status: "EXCUSED" | "FIELD" };
 
 /**
  * GET /api/attendance/leaves?batchName=&date=
  *
- * Ids of the batch's students who have an APPROVED leave covering `date`.
- * The roll-call screen pre-marks them "On Leave"; the teacher can still
- * override any of them to Present / Absent / Late.
+ * → `{ items: [{ studentId, status: 'EXCUSED' | 'FIELD' }], source: 'leave_portal' | 'local' }`
+ *
+ * The batch's students who are away for a roll call on `date`. The roll-call
+ * screen pre-marks them; the teacher can still override any of them.
+ *
+ * - Leave portal on for the course: whoever the portal says is out right now
+ *   (or at midday, for a past date) — Official (bulk) leave → FIELD, personal
+ *   leave → EXCUSED.
+ * - Otherwise: students with an APPROVED leave covering `date` → EXCUSED.
  */
 export async function GET(req: NextRequest) {
     const user = await getSessionUser(req);
@@ -31,6 +41,16 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "batchName and date (YYYY-MM-DD) are required" }, { status: 400 });
     }
 
+    if (await isLeavePortalActive(courseId)) {
+        const batch = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
+            tx.batch.findFirst({ where: { courseId, name: batchName }, select: { id: true } })
+        );
+        if (!batch) return NextResponse.json({ items: [], source: "leave_portal" });
+        const away = await presenceAt(courseId, batch.id, presenceMoment(date, today()));
+        const items: AwayItem[] = [...away].map(([studentId, status]) => ({ studentId, status }));
+        return NextResponse.json({ items, source: "leave_portal" });
+    }
+
     return withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
         const leaves = await tx.studentLeaveRequest.findMany({
             where: {
@@ -42,12 +62,13 @@ export async function GET(req: NextRequest) {
             },
             select: { studentRoll: true },
         });
-        if (leaves.length === 0) return NextResponse.json({ studentIds: [] });
+        if (leaves.length === 0) return NextResponse.json({ items: [], source: "local" });
 
         const students = await tx.batchStudent.findMany({
             where: { courseId, batchName, roll: { in: leaves.map((l) => l.studentRoll) } },
             select: { id: true },
         });
-        return NextResponse.json({ studentIds: students.map((s) => s.id) });
+        const items: AwayItem[] = students.map((s) => ({ studentId: s.id, status: "EXCUSED" }));
+        return NextResponse.json({ items, source: "local" });
     });
 }

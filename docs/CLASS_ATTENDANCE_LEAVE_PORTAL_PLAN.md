@@ -108,6 +108,15 @@ Branch `feature/class-attendance-leave-portal` (worktree `asm-portal-v2-class-at
   - `notifyStudentOfLeaveDecision`
 - Update the affected tests: `test/attendance.test.ts`, `src/lib/emailAlerts/streak.test.ts` and `src/lib/attendanceCorrection.test.ts`.
 
+**Per-student detail report** (owner request, 2026-12-12)
+- Route: `dashboard/admin/attendance-report/student/[batchStudentId]`, with API `api/attendance/student-detail`.
+- **Header:** identity, plus KPI cards: overall %, Class % vs Practice %, and counts of late, absent, on-leave and field trips with the time outside.
+- **Day-by-day timeline:** every session with its time, kind, topic, status, who took it and the note, shown alongside the leave-portal leave windows and field exit→entry times.
+- **Tables:** topic-wise table and current/longest streaks.
+- **History:** correction history and emails sent.
+- **Chart and output:** a daily chart, an Excel export and a print layout.
+- **Leave-portal data:** `fieldTrips`, `leaveDays` and the new `studentLeaveHistory` (`src/lib/leavePortal/history.ts`, owned by C).
+
 ### C. Leave-portal integration (our portal)
 
 **Environment** (server only; add to `.env.example` and `docker-compose.yml`)
