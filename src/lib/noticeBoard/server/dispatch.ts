@@ -1,6 +1,6 @@
 import "server-only";
 import {
-    notifyEventCancelled, notifyEventCreated, notifyEventRescheduled, notifyMeetingMinutes,
+    notifyEventCancelled, notifyEventCreated, notifyEventRescheduled, notifyMeetingMinutes, notifyTimelineCreated,
 } from "../notify";
 import type { TimeRange } from "../time";
 
@@ -13,7 +13,9 @@ export type PendingNotice =
     | { kind: "created"; eventId: string; occurrenceCount?: number }
     | { kind: "rescheduled"; eventId: string; previous: TimeRange }
     | { kind: "cancelled"; eventId: string }
-    | { kind: "minutes"; eventId: string };
+    | { kind: "minutes"; eventId: string }
+    /** Template apply: one summary mail for all created programs. */
+    | { kind: "timeline"; eventIds: string[]; templateName?: string };
 
 /** Same UID scheme the notice board emails use (src/lib/noticeBoard/mailing.ts). */
 export function icsUid(eventId: string): string {
@@ -21,22 +23,32 @@ export function icsUid(eventId: string): string {
 }
 
 export function fireNotices(courseId: string, actorName: string, notices: PendingNotice[]): void {
-    for (const n of notices) {
+    if (!notices.length) return;
+    const runOne = (n: PendingNotice): Promise<void> => {
+        if (n.kind === "timeline") {
+            return notifyTimelineCreated({ courseId, eventIds: n.eventIds, actorName, templateName: n.templateName });
+        }
         const ctx = { courseId, eventId: n.eventId, actorName };
-        const run = (): Promise<void> => {
-            switch (n.kind) {
-                case "created":
-                    return notifyEventCreated({ ...ctx, occurrenceCount: n.occurrenceCount });
-                case "rescheduled":
-                    return notifyEventRescheduled({ ...ctx, previous: n.previous });
-                case "cancelled":
-                    return notifyEventCancelled(ctx);
-                case "minutes":
-                    return notifyMeetingMinutes(ctx);
+        switch (n.kind) {
+            case "created":
+                return notifyEventCreated({ ...ctx, occurrenceCount: n.occurrenceCount });
+            case "rescheduled":
+                return notifyEventRescheduled({ ...ctx, previous: n.previous });
+            case "cancelled":
+                return notifyEventCancelled(ctx);
+            case "minutes":
+                return notifyMeetingMinutes(ctx);
+        }
+    };
+    // Sequential, in the background: a "following" series edit can queue dozens
+    // of mails, and firing them all at once would exhaust the DB pool.
+    void (async () => {
+        for (const n of notices) {
+            try {
+                await runOne(n);
+            } catch (error) {
+                console.error(`[notice-board] notify ${n.kind} failed:`, error instanceof Error ? error.message : error);
             }
-        };
-        void run().catch((error) => {
-            console.error(`[notice-board] notify ${n.kind} failed:`, error instanceof Error ? error.message : error);
-        });
-    }
+        }
+    })();
 }

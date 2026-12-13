@@ -89,6 +89,7 @@ export async function applyTemplate(
     const rows = await tx.noticeEvent.findMany({ where: { courseId, id: { in: ids } }, include: eventInclude, orderBy: { startAt: "asc" } });
     return {
         events: rows.map(toEventDTO),
-        notices: emailEnabled ? ids.map((eventId) => ({ kind: "created" as const, eventId })) : [],
+        // One summary mail for the whole timeline, not one mail per program.
+        notices: emailEnabled && ids.length ? [{ kind: "timeline" as const, eventIds: ids, templateName: template.name }] : [],
     };
 }

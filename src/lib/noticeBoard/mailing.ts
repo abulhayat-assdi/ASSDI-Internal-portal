@@ -106,6 +106,10 @@ export async function loadEvent(courseId: string, eventId: string): Promise<Load
     };
 }
 
+export function boardUrl(course: MailCourse): string {
+    return portalUrl(course.slug, "/dashboard/notice-board");
+}
+
 export function eventUrl(course: MailCourse, eventId: string): string {
     return portalUrl(course.slug, `/dashboard/notice-board?event=${encodeURIComponent(eventId)}`);
 }
@@ -116,6 +120,7 @@ export function icsAttachment(
     event: MailEvent,
     method: "REQUEST" | "CANCEL",
     organizerName?: string,
+    filename?: string,
 ): MailAttachment | null {
     try {
         const location = [event.location.trim(), event.onlineLink.trim()].filter(Boolean).join(" — ");
@@ -133,7 +138,7 @@ export function icsAttachment(
             organizerName: organizerName || course.name,
         });
         return {
-            filename: method === "CANCEL" ? "cancel.ics" : "invite.ics",
+            filename: filename ?? (method === "CANCEL" ? "cancel.ics" : "invite.ics"),
             content,
             contentType: `text/calendar; charset=utf-8; method=${method}`,
         };

@@ -40,7 +40,7 @@ export interface BuiltMail {
     html: string;
 }
 
-export type NoticeMailKind = "created" | "rescheduled" | "cancelled" | "minutes" | "reminder";
+export type NoticeMailKind = "created" | "rescheduled" | "cancelled" | "minutes" | "reminder" | "timeline";
 
 const FOOTER = "আপনি এই প্রোগ্রামের প্রাপক হিসেবে এই বার্তাটি পেয়েছেন।";
 
@@ -263,6 +263,49 @@ export function buildMinutesMail(event: MailEvent, minutes: MailMinutes, common:
     };
 }
 
+/**
+ * One summary mail for a batch timeline applied from a template (instead of
+ * one "created" mail per program). Programs are listed in time order, grouped
+ * by batch when several batches were chosen.
+ */
+export function buildTimelineSummaryMail(
+    events: MailEvent[],
+    common: Common & { templateName?: string },
+): BuiltMail {
+    const sorted = [...events].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    const batchNames = [...new Set(sorted.flatMap((e) => e.batchNames))];
+    const count = toBnDigits(sorted.length);
+    const batchLabel = batchNames.join(", ");
+    const th = (t: string) =>
+        `<th style="text-align:left;padding:6px 10px;border-bottom:2px solid #e5e7eb;color:#374151;font-size:13px;">${escapeHtml(t)}</th>`;
+    const td = (h: string) => `<td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;vertical-align:top;font-size:13px;">${h}</td>`;
+    const tableFor = (list: MailEvent[]) =>
+        `<table style="border-collapse:collapse;width:100%;margin:0 0 16px;">` +
+        `<tr>${th("ধরন")}${th("প্রোগ্রাম")}${th("সময়")}</tr>` +
+        list
+            .map(
+                (e) =>
+                    `<tr>${td(escapeHtml(`${e.categoryIcon} ${e.categoryName}`.trim()))}${td(`<strong>${escapeHtml(e.title)}</strong>`)}${td(escapeHtml(bnWhen(e)))}</tr>`,
+            )
+            .join("") +
+        `</table>`;
+    const groups =
+        batchNames.length > 1
+            ? batchNames
+                  .map((b) => `<h3 style="margin:16px 0 6px;font-size:15px;">${escapeHtml(b)}</h3>` + tableFor(sorted.filter((e) => e.batchNames.includes(b))))
+                  .join("")
+            : tableFor(sorted);
+    const intro = p(
+        `${batchLabel ? `${batchLabel} — ` : ""}মোট ${count}টি প্রোগ্রাম নোটিশ বোর্ডে যোগ করা হয়েছে` +
+            (common.templateName?.trim() ? ` ("${common.templateName.trim()}" টেমপ্লেট থেকে)।` : "।"),
+    );
+    const icsNote = p("প্রতিটি প্রোগ্রামের ক্যালেন্ডার ফাইল (.ics) সংযুক্ত আছে — খুলে নিজের ক্যালেন্ডারে যোগ করতে পারেন।");
+    return {
+        subject: `নতুন ব্যাচ টাইমলাইন${batchLabel ? `: ${batchLabel}` : ""} — ${count}টি প্রোগ্রাম`,
+        html: wrap(common, `নতুন ব্যাচ টাইমলাইন${batchLabel ? `: ${batchLabel}` : ""}`, intro + groups + icsNote + byLine(common.actorName)),
+    };
+}
+
 /** EmailLog kind per mail. */
 export const NOTICE_MAIL_LOG_KIND: Record<NoticeMailKind, string> = {
     created: "notice_created",
@@ -270,6 +313,7 @@ export const NOTICE_MAIL_LOG_KIND: Record<NoticeMailKind, string> = {
     cancelled: "notice_cancelled",
     minutes: "notice_minutes",
     reminder: "notice_reminder",
+    timeline: "notice_timeline",
 };
 
 /**

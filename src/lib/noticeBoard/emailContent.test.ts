@@ -6,6 +6,7 @@ import {
     buildMinutesMail,
     buildReminderMail,
     buildRescheduledMail,
+    buildTimelineSummaryMail,
     emailSafeHtml,
     htmlToText,
     noticeDedupeKey,
@@ -128,5 +129,37 @@ describe("dedupe keys", () => {
         expect(noticeDedupeKey("created", "e1", 0)).toBe("notice_created:e1:0");
         expect(noticeDedupeKey("minutes", "e1", 2, 1234)).toBe("notice_minutes:e1:2:1234");
         expect(noticeDedupeKey("reminder", "e1", 3)).toBe("notice_reminder:e1:3");
+    });
+});
+
+describe("timeline summary mail", () => {
+    const steps = [
+        ev({ id: "v", title: "Batch 9 — ভাইভা", startAt: new Date("2026-12-29T04:00:00Z"), endAt: null, batchNames: ["Batch 9"] }),
+        ev({ id: "a", title: "Batch 9 — আবেদন", allDay: true, startAt: new Date("2026-12-12T18:00:00Z"), endAt: new Date("2026-12-26T18:00:00Z"), batchNames: ["Batch 9"] }),
+        ev({ id: "x", title: "Batch 9 — অনলাইন <পরীক্ষা>", startAt: new Date("2026-12-28T04:00:00Z"), endAt: null, batchNames: ["Batch 9"] }),
+    ];
+
+    it("lists every program once, in time order, in a single mail", () => {
+        const mail = buildTimelineSummaryMail(steps, { ...common, templateName: "ডিফল্ট" });
+        expect(mail.subject).toBe("নতুন ব্যাচ টাইমলাইন: Batch 9 — ৩টি প্রোগ্রাম");
+        const iA = mail.html.indexOf("আবেদন");
+        const iX = mail.html.indexOf("অনলাইন");
+        const iV = mail.html.indexOf("ভাইভা");
+        expect(iA).toBeGreaterThan(-1);
+        expect(iA).toBeLessThan(iX);
+        expect(iX).toBeLessThan(iV);
+        expect(mail.html).toContain("&lt;পরীক্ষা&gt;"); // titles are escaped
+        expect(mail.html).toContain("ডিফল্ট");
+    });
+
+    it("groups by batch when several batches were chosen", () => {
+        const two = [...steps, ev({ id: "b", title: "Batch 10 — আবেদন", batchNames: ["Batch 10"] })];
+        const mail = buildTimelineSummaryMail(two, common);
+        expect(mail.subject).toBe("নতুন ব্যাচ টাইমলাইন: Batch 9, Batch 10 — ৪টি প্রোগ্রাম");
+        expect(mail.html).toMatch(/<h3[^>]*>Batch 10<\/h3>/);
+    });
+
+    it("has its own dedupe key kind", () => {
+        expect(noticeDedupeKey("timeline", "a", 0, 3)).toBe("notice_timeline:a:0:3");
     });
 });

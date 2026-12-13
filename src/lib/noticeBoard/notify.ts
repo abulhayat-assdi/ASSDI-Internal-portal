@@ -6,9 +6,10 @@ import {
     buildCreatedMail,
     buildMinutesMail,
     buildRescheduledMail,
+    buildTimelineSummaryMail,
     noticeDedupeKey,
 } from "./emailContent";
-import { eventUrl, icsAttachment, loadEvent, loadMailCourse, sendToRecipients, type LoadedEvent, type MailCourse } from "./mailing";
+import { boardUrl, eventUrl, icsAttachment, loadEvent, loadMailCourse, sendToRecipients, type LoadedEvent, type MailCourse } from "./mailing";
 
 /**
  * Notice board emails. Called by the API routes AFTER their transaction
@@ -159,5 +160,52 @@ export async function notifyMeetingMinutes(ctx: NotifyContext): Promise<void> {
                 tx.meetingMinutes.updateMany({ where: { eventId: event.id, courseId: ctx.courseId }, data: { emailedAt: now } }),
             );
         }
+    });
+}
+
+/**
+ * A batch timeline applied from a template: ONE summary mail per recipient
+ * listing every program created (instead of one "created" mail each), with an
+ * .ics per program. All programs of one apply share the same recipients.
+ */
+export async function notifyTimelineCreated(ctx: {
+    courseId: string;
+    eventIds: string[];
+    actorName: string;
+    templateName?: string;
+}): Promise<void> {
+    await guarded("timeline", async () => {
+        if (!ctx.eventIds.length) return;
+        const course = await loadMailCourse(ctx.courseId);
+        if (!course) return;
+        // One at a time: each load is its own transaction, and a parallel burst
+        // can exhaust the connection pool (P2028).
+        const loaded: LoadedEvent[] = [];
+        for (const id of ctx.eventIds) {
+            const l = await loadEvent(ctx.courseId, id);
+            if (l && l.emailEnabled && l.event.status !== "cancelled") loaded.push(l);
+        }
+        if (!loaded.length) return;
+        const recipients = [...new Set(loaded.flatMap((l) => l.recipients))];
+        if (!recipients.length) return;
+        const events = loaded.map((l) => l.event).sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+        const mail = buildTimelineSummaryMail(events, {
+            courseName: course.name,
+            eventUrl: boardUrl(course),
+            actorName: ctx.actorName,
+            templateName: ctx.templateName,
+        });
+        const attachments = events
+            .map((e, i) => icsAttachment(course, e, "REQUEST", ctx.actorName, `program-${i + 1}.ics`))
+            .filter((a): a is NonNullable<typeof a> => Boolean(a));
+        await sendToRecipients({
+            course,
+            kind: "timeline",
+            // Same set of programs → same key, so a double call never mails twice.
+            dedupeKey: noticeDedupeKey("timeline", events[0].id, 0, events.length),
+            recipients,
+            ...mail,
+            attachments: attachments.length ? attachments : undefined,
+        });
     });
 }
