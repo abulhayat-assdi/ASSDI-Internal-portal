@@ -42,7 +42,7 @@ Branch `feature/class-attendance-leave-portal` (worktree `asm-portal-v2-class-at
 
 ## Foundation (done first, committed)
 
-- `prisma/schema.prisma` + migration `202612120001_class_sessions_leave_portal`:
+- `prisma/schema.prisma` + migration `202612130001_class_sessions_leave_portal`:
   - Enum `AttendanceSessionKind` (CLASS, PRACTICE), and `AttendanceStatus.FIELD`.
   - `attendance_sessions.kind` and `taken_at`. The unique key (course, batch, date) is dropped and an index is kept.
   - New tables `leave_portal_course_maps`, `leave_portal_batch_maps` and `leave_portal_accounts`, with RLS (`course_isolation`).
