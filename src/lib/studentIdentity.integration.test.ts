@@ -127,6 +127,38 @@ describe("student correction requests", () => {
     });
 });
 
+describe("All Batch Info dates", () => {
+    it("stores date-only values per course and supports an open-ended batch", async () => {
+        const { GET, PATCH } = await import("@/app/api/batch-info/dates/route");
+        const url = "/api/batch-info/dates";
+        const otherCourse = "other-dates-course";
+        await prisma.course.create({ data: { id: otherCourse, slug: otherCourse, name: "Other Course" } });
+        await prisma.batch.create({ data: { courseId: otherCourse, name: BATCH } });
+
+        session = admin;
+        const dates = { batchName: BATCH, startDate: "2024-02-29", endDate: null };
+        expect(await (await GET(req(url, "GET"))).json()).toEqual([
+            { name: BATCH, startDate: null, endDate: null },
+        ]);
+        expect((await PATCH(req(url, "PATCH", { ...dates, startDate: "2025-02-29" }))).status).toBe(400);
+        expect((await PATCH(req(url, "PATCH", { ...dates, endDate: "2024-02-28" }))).status).toBe(400);
+        expect((await PATCH(req(url, "PATCH", dates))).status).toBe(200);
+        expect((await PATCH(req(url, "PATCH", { ...dates, endDate: "2024-06-01" }))).status).toBe(200);
+
+        session = { ...admin, role: "teacher" };
+        expect(await (await GET(req(url, "GET"))).json()).toEqual([
+            { name: BATCH, startDate: "2024-02-29", endDate: "2024-06-01" },
+        ]);
+        expect((await PATCH(req(url, "PATCH", dates))).status).toBe(403);
+
+        session = { ...admin, courseId: otherCourse };
+        expect(await (await GET(req(url, "GET"))).json()).toEqual([
+            { name: BATCH, startDate: null, endDate: null },
+        ]);
+        expect(await prisma.batchStudent.count({ where: { courseId: COURSE, batchName: BATCH } })).toBe(2);
+    });
+});
+
 describe("All Batch Info save", () => {
     const row = (id: string, roll: string, name: string, phone: string) => ({ id, roll, name, phone, courseStatus: "Running" });
 

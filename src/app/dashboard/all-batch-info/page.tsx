@@ -4,9 +4,10 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
-import { StudentBatchInfo, saveBatchInfo, getAllBatchInfo, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
+import { StudentBatchInfo, saveBatchInfo, getAllBatchInfo, getBatchDates, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
 import Button from "@/components/ui/Button";
 import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel } from "@/lib/currentlyDoing";
+import BatchDatesEditor from "@/components/students/BatchDatesEditor";
 import RegistrationLockPanel from "@/components/students/RegistrationLockPanel";
 import toast from "react-hot-toast";
 import {
@@ -25,6 +26,23 @@ import {
     type GridRow,
 } from "@/lib/batchSheet";
 import { normalizePhone } from "@/lib/studentProfileFields";
+import { BATCH_END_DATE_LABEL, BATCH_START_DATE_LABEL, batchDateToUtc, type BatchDateRecord } from "@/lib/batchDates";
+import { addBatchDatesSheet } from "@/lib/batchDatesExport";
+
+const batchDateFormatter = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+});
+
+function BatchDateLine({ label, date }: { label: string; date?: string | null }) {
+    return (
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+            <dt className="text-gray-500">{label}</dt>
+            <dd className="font-medium text-gray-800">
+                {date ? <time dateTime={date}>{batchDateFormatter.format(batchDateToUtc(date))}</time> : "—"}
+            </dd>
+        </div>
+    );
+}
 
 function toDriveImg(url: string): string {
     if (url && url.includes("drive.google.com") && url.includes("/d/")) {
@@ -174,6 +192,8 @@ export default function AllBatchInfoPage() {
     const { userProfile } = useAuth();
     const isAdmin = userProfile?.role === "admin" || userProfile?.role === "super_admin";
     const [allStudents, setAllStudents] = useState<StudentBatchInfo[]>([]);
+    const [batchDates, setBatchDates] = useState<Map<string, BatchDateRecord> | null>(null);
+    const [dateEditorBatch, setDateEditorBatch] = useState<BatchDateRecord | null>(null);
     const [loading, setLoading] = useState(true);
 
     // Add Batch Modal State
@@ -275,8 +295,15 @@ export default function AllBatchInfoPage() {
     const fetchData = async () => {
         setLoading(true);
         try {
-            const data = await getAllBatchInfo();
-            setAllStudents(data);
+            const [students, dates] = await Promise.all([
+                getAllBatchInfo(),
+                getBatchDates().catch(error => {
+                    console.error("Error fetching batch dates:", error);
+                    return null;
+                }),
+            ]);
+            setAllStudents(students);
+            setBatchDates(dates && new Map(dates.map(batch => [batch.name, batch])));
         } catch (error) {
             console.error("Error fetching batch info:", error);
         } finally {
@@ -310,9 +337,10 @@ export default function AllBatchInfoPage() {
     const formattedEarnings = "৳ " + totalEarnings.toLocaleString();
 
     const isBatchFiltered = selectedSearchBatch !== "all";
+    const selectedBatchDates = batchDates?.get(selectedSearchBatch);
 
     const overviewStats: OverviewStat[] = [
-        { label: isBatchFiltered ? "Batch" : "Completed Batches", value: isBatchFiltered ? selectedSearchBatch : uniqueBatchesCount.toString(), icon: CheckCircleIcon, color: "bg-emerald-500", lightColor: "bg-emerald-50", textColor: "text-emerald-700" },
+        { label: "Completed Batches", value: uniqueBatchesCount.toString(), icon: CheckCircleIcon, color: "bg-emerald-500", lightColor: "bg-emerald-50", textColor: "text-emerald-700" },
         { label: "Total Student Admitted", value: totalStudents.toString(), icon: UserGroupIcon, color: "bg-blue-500", lightColor: "bg-blue-50", textColor: "text-blue-700" },
         { label: "Students Completed", value: completedStudents.toString(), icon: AcademicCapIcon, color: "bg-indigo-500", lightColor: "bg-indigo-50", textColor: "text-indigo-700" },
         { label: "Incomplete + Expelled", valueA: incompleteStudents.toString(), valueB: expelledStudents.toString(), labelA: "Incomplete", labelB: "Expelled", icon: XCircleIcon, iconB: NoSymbolIcon, color: "bg-orange-500", lightColor: "bg-orange-50", textColor: "text-orange-600", textColorB: "text-red-600", combined: true },
@@ -377,7 +405,8 @@ export default function AllBatchInfoPage() {
     }, {} as Record<string, BatchStatItem>);
 
     const batchWiseData = Object.values(batchStatsMap).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
-    const uniqueBatchesList = Array.from(new Set(allStudents.map(s => s.batchName))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    const uniqueBatchesList = Array.from(new Set([...allStudents.map(s => s.batchName), ...(batchDates?.keys() ?? [])]))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 
     const handleSelectExistingBatch = (batchName: string) => {
         setNewBatchName(batchName);
@@ -785,6 +814,7 @@ export default function AllBatchInfoPage() {
     // an autofilter, and Roll/Phone/DOB/NID typed as text so Excel can't turn
     // them into numbers, dates or ####. Empty fields stay empty (no "-").
     const executeExportExcel = async (batchName: string) => {
+        if (!batchDates) return;
         try {
             // Loaded on demand — only paid for when an admin actually exports.
             const { default: ExcelJS } = await import("exceljs");
@@ -846,6 +876,8 @@ export default function AllBatchInfoPage() {
                 { m: "Students Earning / Month", v: currentExportStudents.reduce((t, s) => t + (Number(s.salary) || 0), 0) },
             ]);
             sum.getRow(1).font = { bold: true };
+
+            addBatchDatesSheet(wb, isAll ? uniqueBatchesList : [batchName], batchDates);
 
             const buffer = await wb.xlsx.writeBuffer();
             const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -923,7 +955,8 @@ export default function AllBatchInfoPage() {
                 <div className="shrink-0">
                     <button
                         onClick={() => setIsExportModalOpen(true)}
-                        className="w-full md:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-[#f0fdf4] text-[#059669] border border-[#059669]/20 text-sm font-semibold rounded-xl hover:bg-[#dcfce7] transition-colors shadow-sm whitespace-nowrap"
+                        disabled={loading || !batchDates}
+                        className="w-full md:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-[#f0fdf4] text-[#059669] border border-[#059669]/20 text-sm font-semibold rounded-xl hover:bg-[#dcfce7] transition-colors shadow-sm whitespace-nowrap disabled:opacity-50"
                         title="Download Data to Excel"
                     >
                         <ArrowDownTrayIcon className="w-5 h-5" />
@@ -931,6 +964,13 @@ export default function AllBatchInfoPage() {
                     </button>
                 </div>
             </div>
+
+            {!loading && !batchDates && (
+                <div role="status" className="flex items-center gap-3 text-sm text-gray-700">
+                    Could not load batch dates.
+                    <Button size="sm" variant="outline" onClick={fetchData}>Retry</Button>
+                </div>
+            )}
 
             {isAdmin && <RegistrationLockPanel batchName={selectedSearchBatch} />}
 
@@ -1133,6 +1173,7 @@ export default function AllBatchInfoPage() {
                             </select>
                             <button
                                 onClick={() => executeExportExcel(selectedExportBatch)}
+                                disabled={loading || !batchDates}
                                 className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#059669] text-white text-sm font-semibold rounded-xl hover:bg-[#047857] transition-colors shadow-sm"
                             >
                                 <ArrowDownTrayIcon className="w-5 h-5" />
@@ -1153,6 +1194,23 @@ export default function AllBatchInfoPage() {
                 <div className="space-y-8">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                         {overviewStats.map((stat, index) => {
+                            if (index === 0 && isBatchFiltered) {
+                                return (
+                                    <div key={index} className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+                                        <h3 className="break-words text-2xl font-bold text-emerald-700 lg:text-3xl">{selectedSearchBatch}</h3>
+                                        <dl className="mt-2 space-y-1 text-xs">
+                                            <BatchDateLine label={BATCH_START_DATE_LABEL} date={selectedBatchDates?.startDate} />
+                                            <BatchDateLine label={BATCH_END_DATE_LABEL} date={selectedBatchDates?.endDate} />
+                                        </dl>
+                                        {isAdmin && selectedBatchDates && (
+                                            <button type="button" onClick={() => setDateEditorBatch(selectedBatchDates)}
+                                                className="mt-2 text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline">
+                                                Edit Dates
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            }
                             const Icon = stat.icon;
                             if (stat.combined) {
                                 const IconB = stat.iconB!;
@@ -1256,6 +1314,18 @@ export default function AllBatchInfoPage() {
                         </div>
                     )}
                 </div>
+            )}
+
+            {isAdmin && dateEditorBatch && (
+                <BatchDatesEditor
+                    batch={dateEditorBatch}
+                    onClose={() => setDateEditorBatch(null)}
+                    onSaved={updated => {
+                        setBatchDates(previous => new Map(previous).set(updated.name, updated));
+                        setDateEditorBatch(null);
+                        toast.success("Batch dates saved.");
+                    }}
+                />
             )}
 
             {/* Student Table for batch-filtered view */}
