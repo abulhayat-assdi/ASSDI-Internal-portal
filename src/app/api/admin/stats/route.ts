@@ -27,7 +27,8 @@ export async function GET(req: NextRequest) {
                 pendingClasses
             ] = await Promise.all([
                 tx.user.count({ where: { courseId } }),
-                tx.notice.count({ where: { courseId } }),
+                // Staff notices live on the notice board now (legacy rows were migrated there).
+                tx.noticeEvent.count({ where: { courseId } }),
                 tx.resource.count({ where: { courseId } }),
                 tx.feedback.count({ where: { courseId } }),
                 tx.feedback.count({ where: { courseId, isRead: false } }),

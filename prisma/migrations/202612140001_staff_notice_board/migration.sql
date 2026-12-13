@@ -297,7 +297,7 @@ ALTER TABLE "batch_timeline_templates" ADD CONSTRAINT "batch_timeline_templates_
 
 
 -- ── Default categories for every existing course ─────────────────────────
--- New courses get the same set lazily (src/lib/noticeBoard/categories.ts).
+-- New courses get the same set lazily (src/lib/noticeBoard/server/categories.ts).
 INSERT INTO "notice_categories" ("id", "course_id", "name", "color", "icon", "sort_order", "is_meeting", "is_system", "updated_at")
 SELECT gen_random_uuid()::text, c.id, d.name, d.color, d.icon, d.sort_order, d.is_meeting, true, CURRENT_TIMESTAMP
 FROM "courses" c

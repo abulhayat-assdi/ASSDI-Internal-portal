@@ -79,6 +79,17 @@ export async function GET(req: NextRequest) {
                 });
             }
 
+            // 5b. Notice board — programs added since the staff member last opened the board (not their own)
+            if (isTeacherOrAdmin(user)) {
+                counts["/dashboard/notice-board"] = await tx.noticeEvent.count({
+                    where: {
+                        courseId,
+                        createdAt: { gt: getTs("/dashboard/notice-board") },
+                        OR: [{ createdById: null }, { createdById: { not: user.id } }],
+                    },
+                });
+            }
+
             // 6. Competitions — correction requests still waiting for a decision
             if (isTeacherOrAdmin(user) && hasRequiredPermission(user, "admin_competitions")) {
                 counts["/dashboard/competitions"] = await tx.competitionCorrectionRequest.count({

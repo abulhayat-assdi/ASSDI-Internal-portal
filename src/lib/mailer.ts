@@ -108,9 +108,17 @@ interface SendOptions {
     to?: string[];
     /** Hidden recipients — used for anything that goes to a whole batch. */
     bcc?: string[];
+    /** Optional files, passed straight to nodemailer (e.g. an .ics invite). */
+    attachments?: MailAttachment[];
 }
 
-export async function sendMail({ courseName, subject, html, to, bcc }: SendOptions): Promise<boolean> {
+export interface MailAttachment {
+    filename: string;
+    content: string | Buffer;
+    contentType?: string;
+}
+
+export async function sendMail({ courseName, subject, html, to, bcc, attachments }: SendOptions): Promise<boolean> {
     if (!isMailConfigured()) return false;
     if (!to?.length && !bcc?.length) return false;
 
@@ -122,6 +130,7 @@ export async function sendMail({ courseName, subject, html, to, bcc }: SendOptio
         bcc: bcc?.length ? bcc : undefined,
         subject,
         html,
+        ...(attachments?.length ? { attachments } : {}),
     });
     return true;
 }

@@ -12,18 +12,6 @@ export interface Class {
     status: "Today" | "Completed" | "Pending" | "Upcoming" | "COMPLETED" | "PENDING";
 }
 
-export interface Notice {
-    id: string;
-    title: string;
-    description: string;
-    date: string;
-    priority: "normal" | "urgent";
-    createdBy?: string;
-    createdByName?: string;
-    createdAt?: string | null;
-    updatedAt?: string | null;
-}
-
 export interface StudentNotice {
     id: string;
     title: string;
@@ -38,44 +26,7 @@ export interface StudentNotice {
     updatedAt?: string | null;
 }
 
-// --- Notices ---
-
-export const addNotice = async (notice: Omit<Notice, "id">): Promise<string> => {
-    const res = await fetch("/api/dashboard/notices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(notice),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Failed to add notice.");
-    return data.id;
-};
-
-export const updateNotice = async (id: string, data: Partial<Omit<Notice, "id">>): Promise<void> => {
-    const res = await fetch("/api/dashboard/notices", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...data }),
-    });
-    if (!res.ok) {
-        const result = await res.json();
-        throw new Error(result.error || "Failed to update notice.");
-    }
-};
-
-export const deleteNotice = async (id: string): Promise<void> => {
-    const res = await fetch(`/api/dashboard/notices?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (!res.ok) {
-        const result = await res.json();
-        throw new Error(result.error || "Failed to delete notice.");
-    }
-};
-
-export const getAllNotices = async (): Promise<Notice[]> => {
-    const res = await fetch("/api/dashboard/notices", { cache: "no-store" });
-    if (!res.ok) return [];
-    return res.json();
-};
+// Staff notices moved to the notice board (src/components/noticeBoard/api.ts).
 
 // --- Student Notices ---
 
