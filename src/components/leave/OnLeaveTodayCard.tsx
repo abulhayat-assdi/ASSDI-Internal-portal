@@ -9,6 +9,8 @@ type Leave = {
     studentRoll: string;
     studentBatchName: string;
     endDate: string;
+    official?: boolean;
+    outside?: boolean;
 };
 
 const SHOWN = 5;
@@ -28,7 +30,8 @@ export default function OnLeaveTodayCard() {
         (async () => {
             try {
                 const settings = await fetch("/api/site-settings").then((r) => (r.ok ? r.json() : null));
-                if (settings?.features?.student_leaves === false) {
+                // Leave Portal on → the card reads from it (via /api/leave-status) even if the old leave feature is off.
+                if (settings?.features?.student_leaves === false && settings?.features?.leave_portal !== true) {
                     if (alive) setEnabled(false);
                     return;
                 }
@@ -68,6 +71,8 @@ export default function OnLeaveTodayCard() {
                             <span className="font-medium text-slate-800">{l.studentName}</span>
                             <span className="text-slate-500 text-xs">
                                 {l.studentBatchName} · Roll {l.studentRoll} · until {l.endDate}
+                                {l.official ? " · Field" : ""}
+                                {l.outside ? " · outside" : ""}
                             </span>
                         </li>
                     ))}

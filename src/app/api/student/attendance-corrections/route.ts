@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { ATTENDANCE_STATUSES } from "@/lib/attendance";
+import { ATTENDANCE_STATUSES, dhakaTime } from "@/lib/attendance";
 import { HOUR, rateLimit } from "@/lib/rateLimit";
 import { notifyNewCorrectionRequest } from "@/lib/emailAlerts/events";
 
@@ -55,16 +55,25 @@ export async function GET(req: NextRequest) {
                 status: true,
                 reviewNote: true,
                 createdAt: true,
+                session: { select: { kind: true, subject: true, takenAt: true } },
             },
         });
+        // A day can hold several sessions, so each request says which one.
+        const out = requests.map(({ session, ...r }) => ({
+            ...r,
+            kind: session?.kind ?? null,
+            subject: session?.subject ?? null,
+            takenAt: session?.takenAt ?? null,
+            time: session ? dhakaTime(session.takenAt) : null,
+        }));
         // A completed batch's attendance is closed: it stays on record, but
         // nobody is taking or correcting roll calls for it any more.
-        return NextResponse.json({ requests, canApply: student.batch.status === "active" });
+        return NextResponse.json({ requests: out, canApply: student.batch.status === "active" });
     });
 }
 
 /**
- * POST /api/student/attendance-corrections — ask for one day to be changed.
+ * POST /api/student/attendance-corrections — ask for one session's status to be changed.
  *
  * Nothing changes on the record until an admin approves it.
  */
@@ -87,6 +96,10 @@ export async function POST(req: NextRequest) {
         );
     }
     const { sessionId, requestedStatus, reason } = parsed.data;
+    // FIELD comes from the leave portal's Official leave; only a reviewer may set it.
+    if (requestedStatus === "FIELD") {
+        return NextResponse.json({ error: "Field স্ট্যাটাসের জন্য আবেদন করা যায় না।" }, { status: 400 });
+    }
 
     if (!rateLimit(`attendance-correction:${user.id}`, 30, HOUR).ok) {
         return NextResponse.json(
@@ -115,10 +128,13 @@ export async function POST(req: NextRequest) {
             // proves the session belongs to their batch.
             const record = await tx.attendanceRecord.findUnique({
                 where: { sessionId_studentId: { sessionId, studentId: student.id } },
-                select: { status: true, session: { select: { date: true, batchName: true } } },
+                select: {
+                    status: true,
+                    session: { select: { date: true, batchName: true, kind: true, subject: true, takenAt: true } },
+                },
             });
             if (!record) {
-                return NextResponse.json({ error: "এই দিনের হাজিরার রেকর্ড পাওয়া যায়নি।" }, { status: 404 });
+                return NextResponse.json({ error: "এই সেশনের হাজিরার রেকর্ড পাওয়া যায়নি।" }, { status: 404 });
             }
             if (record.status === requestedStatus) {
                 return NextResponse.json({ error: "রেকর্ডে ইতিমধ্যে এটাই আছে।" }, { status: 400 });
@@ -130,7 +146,7 @@ export async function POST(req: NextRequest) {
             });
             if (pending) {
                 return NextResponse.json(
-                    { error: "এই দিনের জন্য আপনার একটি আবেদন ইতিমধ্যে অপেক্ষমাণ আছে।" },
+                    { error: "এই সেশনের জন্য আপনার একটি আবেদন ইতিমধ্যে অপেক্ষমাণ আছে।" },
                     { status: 409 }
                 );
             }
@@ -150,14 +166,21 @@ export async function POST(req: NextRequest) {
                 },
             });
             // Last statement of the transaction; the mail goes out in the background.
-            notifyNewCorrectionRequest(request);
+            notifyNewCorrectionRequest({
+                ...request,
+                session: {
+                    kind: record.session.kind,
+                    subject: record.session.subject,
+                    time: dhakaTime(record.session.takenAt),
+                },
+            });
             return NextResponse.json({ request }, { status: 201 });
         });
     } catch (error) {
         // Two submits racing past the check above land on the partial unique index.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
             return NextResponse.json(
-                { error: "এই দিনের জন্য আপনার একটি আবেদন ইতিমধ্যে অপেক্ষমাণ আছে।" },
+                { error: "এই সেশনের জন্য আপনার একটি আবেদন ইতিমধ্যে অপেক্ষমাণ আছে।" },
                 { status: 409 }
             );
         }

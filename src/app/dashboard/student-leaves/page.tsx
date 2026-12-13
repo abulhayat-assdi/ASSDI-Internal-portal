@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { leaveMinutes, leaveHours, validateLeaveWindow, formatLeaveDuration, formatLeaveTime } from "@/lib/leaveDuration";
+import Link from "next/link";
+import LeavePortalFrame from "@/components/leavePortal/LeavePortalFrame";
+import { useLeavePortal } from "@/components/leavePortal/useLeavePortal";
 
 type LeaveRequest = {
     id: string;
@@ -81,7 +84,40 @@ const TrashIcon = (props: React.SVGProps<SVGSVGElement>) => (
     </svg>
 );
 
+/**
+ * With the course feature `leave_portal` on, leaves are handled in the Leave
+ * Portal (opened here as staff via SSO). The old requests stay readable below.
+ */
 export default function AdminStudentLeavesPage() {
+    const portal = useLeavePortal();
+    const [showOld, setShowOld] = useState(false);
+    if (portal === null) {
+        return (
+            <div className="flex justify-center items-center h-[60vh]">
+                <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600"></div>
+            </div>
+        );
+    }
+    if (!portal.active) return <LegacyStudentLeavesPage />;
+    return (
+        <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="text-2xl font-bold text-slate-800">Student Leaves — Leave Portal</h1>
+                <div className="flex flex-wrap gap-2 text-sm">
+                    <Link href="/dashboard/admin/leave-portal" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                        Leave Portal mapping &amp; sync
+                    </Link>
+                    <button type="button" onClick={() => setShowOld((v) => !v)} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                        {showOld ? "Hide old leave records" : "Old leave records"}
+                    </button>
+                </div>
+            </div>
+            {showOld ? <LegacyStudentLeavesPage /> : <LeavePortalFrame staff portalOrigin={portal.portalOrigin} />}
+        </div>
+    );
+}
+
+function LegacyStudentLeavesPage() {
     const [requests, setRequests] = useState<LeaveRequest[]>([]);
     const [loading, setLoading] = useState(true);
     const [processingId, setProcessingId] = useState<string | null>(null);

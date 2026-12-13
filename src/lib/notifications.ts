@@ -288,6 +288,9 @@ export function notifyStudentOfLeaveDecision(decision: {
 
     dispatchInBackground(`leave ${decision.status} for ${decision.batchName}/${decision.roll}`, async () => {
         if (!isMailConfigured()) return { skipped: 'not-configured' as const };
+        // With the leave portal on, it sends its own decision emails.
+        const { isLeavePortalActive } = await import('./leavePortal/feed');
+        if (await isLeavePortalActive(decision.courseId)) return { skipped: 'disabled' as const };
 
         const course = await loadCourse(decision.courseId);
         if (!course) return { skipped: 'no-course' as const };

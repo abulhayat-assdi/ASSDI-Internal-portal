@@ -32,13 +32,13 @@ export const emailAlertSettingsSchema = z.object({
     /** New attendance-correction request → staffRecipients. */
     correctionNewToStaff: z.boolean().default(true),
 
-    /** Consecutive LATE roll calls → student. */
+    /** Consecutive LATE sessions → student. The `…Days` names are kept for stored settings; they count sessions. */
     lateStreakToStudent: z.boolean().default(true),
     lateStreakDays: z.number().int().min(2).max(10).default(2),
-    /** Consecutive ABSENT roll calls → student. */
+    /** Consecutive ABSENT sessions → student. */
     absentStreakToStudent: z.boolean().default(true),
     absentStreakDays: z.number().int().min(2).max(10).default(2),
-    /** A longer absence streak → staffRecipients (and the guardian, if enabled). */
+    /** A longer absence streak (in sessions) → staffRecipients (and the guardian, if enabled). */
     escalationToStaff: z.boolean().default(true),
     escalationToGuardian: z.boolean().default(false),
     escalationDays: z.number().int().min(2).max(15).default(3),

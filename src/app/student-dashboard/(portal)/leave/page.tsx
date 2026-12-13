@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { leaveMinutes, validateLeaveWindow, formatLeaveDuration, formatLeaveTime } from "@/lib/leaveDuration";
+import LeavePortalFrame from "@/components/leavePortal/LeavePortalFrame";
+import { useLeavePortal } from "@/components/leavePortal/useLeavePortal";
 
 type LeaveRequest = {
     id: string;
@@ -29,7 +31,31 @@ const formatDateSafe = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString();
 };
 
+/**
+ * With the course feature `leave_portal` on, leave requests live in the
+ * institute's Leave Portal (opened here via SSO); otherwise the old form.
+ */
 export default function StudentLeavePage() {
+    const portal = useLeavePortal();
+    if (portal === null) {
+        return (
+            <div className="flex items-center justify-center min-h-[40vh]">
+                <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-[#059669]" />
+            </div>
+        );
+    }
+    if (portal.active) {
+        return (
+            <div className="space-y-3">
+                <h1 className="text-xl font-bold text-slate-900">Leave Request</h1>
+                <LeavePortalFrame portalOrigin={portal.portalOrigin} />
+            </div>
+        );
+    }
+    return <LegacyStudentLeavePage />;
+}
+
+function LegacyStudentLeavePage() {
     const { userProfile, loading: authLoading } = useAuth();
     const [requests, setRequests] = useState<LeaveRequest[]>([]);
     const [canApply, setCanApply] = useState(true);

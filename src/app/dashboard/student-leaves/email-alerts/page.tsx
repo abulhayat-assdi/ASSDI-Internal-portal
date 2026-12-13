@@ -43,6 +43,7 @@ export default function EmailAlertsPage() {
     const [recipientsText, setRecipientsText] = useState("");
     const [mailConfigured, setMailConfigured] = useState(true);
     const [featureEnabled, setFeatureEnabled] = useState(true);
+    const [leavePortal, setLeavePortal] = useState(false);
     const [logs, setLogs] = useState<LogRow[]>([]);
     const [kindFilter, setKindFilter] = useState("");
     const [loading, setLoading] = useState(true);
@@ -60,6 +61,7 @@ export default function EmailAlertsPage() {
             setRecipientsText((data.settings.staffRecipients as string[]).join("\n"));
             setMailConfigured(data.mailConfigured);
             setFeatureEnabled(data.featureEnabled);
+            setLeavePortal(Boolean(data.leavePortal));
             setLogs(data.logs);
         } catch (e) {
             toast.error(e instanceof Error ? e.message : "লোড করা যায়নি।");
@@ -194,6 +196,12 @@ export default function EmailAlertsPage() {
 
             <section className={card}>
                 <h2 className="font-semibold text-slate-800 mb-1">ছুটির আবেদন</h2>
+                {leavePortal && (
+                    <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mb-2">
+                        এই কোর্সে Leave Portal চালু — ছুটির ইমেইলগুলো (নতুন আবেদন, রিসিপ্ট, রিমাইন্ডার, &quot;আজ ছুটিতে&quot;, সিদ্ধান্ত)
+                        Leave Portal নিজেই পাঠায়, তাই এখান থেকে যাবে না। হাজিরা সংশোধনের মেইল আর পরপর লেট/অনুপস্থিতির মেইল চালু থাকবে।
+                    </p>
+                )}
                 {toggle("leaveNewToStaff", "নতুন আবেদন এলে স্টাফকে মেইল", "সাথে সাথে যায়।")}
                 {toggle("leaveConfirmToStudent", "আবেদন জমা হলে ছাত্রকে রিসিপ্ট")}
                 {toggle("leavePendingReminder", "অপেক্ষমাণ আবেদনের দৈনিক রিমাইন্ডার")}
@@ -205,16 +213,16 @@ export default function EmailAlertsPage() {
             <section className={card}>
                 <h2 className="font-semibold text-slate-800 mb-1">পরপর লেট / অনুপস্থিতি</h2>
                 <p className="text-xs text-slate-500 mb-2">
-                    ব্যাচের রোল কলের দিন ধরে গোনা হয়। ছুটি (On Leave) বা মঞ্জুর হওয়া ছুটির দিন গোনায় ধরা হয় না, ধারাবাহিকতাও ভাঙে না।
+                    ব্যাচের সেশন (Class ও Practice, যে ক্রমে রোল কল নেওয়া হয়েছে) ধরে গোনা হয় — একদিনে কয়েকটি সেশন থাকলে প্রতিটি আলাদা। ছুটি (On Leave), Field বা মঞ্জুর হওয়া ছুটির দিনের সেশন গোনায় ধরা হয় না, ধারাবাহিকতাও ভাঙে না।
                     একই ধারাবাহিকতার জন্য একবারই মেইল যায়।
                 </p>
                 {toggle("lateStreakToStudent", "পরপর লেট হলে ছাত্রকে মেইল")}
-                {numberField("lateStreakDays", "পরপর কত দিন:", 2, 10)}
+                {numberField("lateStreakDays", "পরপর কতটি সেশন:", 2, 10)}
                 {toggle("absentStreakToStudent", "পরপর অনুপস্থিত হলে ছাত্রকে মেইল")}
-                {numberField("absentStreakDays", "পরপর কত দিন:", 2, 10)}
-                {toggle("escalationToStaff", "বেশি দিন অনুপস্থিত হলে স্টাফকে মেইল")}
-                {toggle("escalationToGuardian", "বেশি দিন অনুপস্থিত হলে অভিভাবককে মেইল", "ছাত্রের তথ্যে অভিভাবকের ইমেইল থাকলে তবেই যাবে।")}
-                {numberField("escalationDays", "পরপর কত দিন অনুপস্থিত হলে:", 2, 15)}
+                {numberField("absentStreakDays", "পরপর কতটি সেশন:", 2, 10)}
+                {toggle("escalationToStaff", "আরও বেশি সেশনে অনুপস্থিত হলে স্টাফকে মেইল")}
+                {toggle("escalationToGuardian", "আরও বেশি সেশনে অনুপস্থিত হলে অভিভাবককে মেইল", "ছাত্রের তথ্যে অভিভাবকের ইমেইল থাকলে তবেই যাবে।")}
+                {numberField("escalationDays", "পরপর কতটি সেশনে অনুপস্থিত হলে:", 2, 15)}
             </section>
 
             <div className="flex flex-wrap items-center gap-3">

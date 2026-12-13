@@ -6,23 +6,27 @@ import { EMAIL_NOTIFICATIONS_FEATURE } from '../notifications';
 import { bulletList, dhakaToday, detailsTable, leavePeriod, portalUrl, type AlertCourse } from './common';
 import { getEmailAlertSettings, type EmailAlertSettings } from './settings';
 import { cleanAddresses, sendAlertOnce, type SendOnceResult } from './send';
+import { currentStreak, streakDatesText } from './streak';
+import { isLeavePortalActive, leaveDays } from '../leavePortal/feed';
 
 /**
  * The daily email-alert sweep (07:00 Asia/Dhaka, see instrumentation.ts):
  *
- *  1. Attendance streaks — a student LATE or ABSENT at N consecutive roll
- *     calls of their batch gets one email per streak; a longer absence streak
- *     is escalated to staff (and optionally the guardian).
+ *  1. Attendance streaks — a student LATE or ABSENT at N consecutive
+ *     sessions of their batch gets one email per streak; a longer absence
+ *     streak is escalated to staff (and optionally the guardian).
  *  2. Leave requests still pending after the configured hours → staff.
  *  3. Who is on approved leave today → staff.
+ *  (2 and 3 are off when the course uses the leave portal, which mails its own.)
  *
- * "Consecutive" means the batch's own roll-call days, not calendar days, so
- * Fridays and holidays in between do not break or extend a streak. Days the
- * student was EXCUSED or on approved leave are skipped: they neither count
- * nor break the streak. A day with no record for the student (not on that
- * roll call) is skipped the same way.
+ * "Consecutive" means the batch's own sessions (Class and Practice, ordered by
+ * date and the time the roll call was taken), not calendar days, so Fridays
+ * and holidays in between do not break or extend a streak. Sessions the
+ * student was EXCUSED or FIELD, or on a day of approved leave, are skipped:
+ * they neither count nor break the streak. A session with no record for the
+ * student is skipped the same way. See ./streak.ts.
  *
- * Each email is keyed by student + the date the streak started, so the same
+ * Each email is keyed by student + the streak's first session, so the same
  * streak is mailed once even though it is seen again every morning.
  */
 
@@ -31,37 +35,7 @@ const LOOKBACK_DAYS = 45;
 /** A batch whose last roll call is older than this has no "current" streak. */
 const STALE_BATCH_DAYS = 7;
 
-export interface StreakResult {
-    type: 'LATE' | 'ABSENT';
-    count: number;
-    /** Date of the first (oldest) day of the streak. */
-    startDate: string;
-    /** Date of the most recent day of the streak. */
-    endDate: string;
-    dates: string[];
-}
-
-/**
- * The student's current streak, walking back from the batch's latest roll call.
- *
- * `days` is newest first. `status` null = the student had no record that day.
- * Pure, so it can be unit-tested.
- */
-export function currentStreak(
-    days: { date: string; status: AttendanceStatus | null; onLeave?: boolean }[]
-): StreakResult | null {
-    let type: 'LATE' | 'ABSENT' | null = null;
-    const dates: string[] = [];
-    for (const day of days) {
-        if (day.status === null || day.status === 'EXCUSED' || day.onLeave) continue;
-        if (day.status !== 'LATE' && day.status !== 'ABSENT') break;
-        if (type === null) type = day.status;
-        else if (day.status !== type) break;
-        dates.push(day.date);
-    }
-    if (!type || !dates.length) return null;
-    return { type, count: dates.length, startDate: dates[dates.length - 1], endDate: dates[0], dates: [...dates].reverse() };
-}
+export { currentStreak, type StreakResult } from './streak';
 
 function shiftDate(date: string, days: number): string {
     const d = new Date(`${date}T00:00:00Z`);
@@ -91,6 +65,7 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
     if (!wantsAny) return;
 
     const from = shiftDate(today, -LOOKBACK_DAYS);
+    const portalActive = await isLeavePortalActive(course.id);
     const data = await withCourseContext({ courseId: course.id, isSuperAdmin: false }, async (tx) => {
         const batches = await tx.batch.findMany({
             where: { courseId: course.id, status: 'active' },
@@ -102,7 +77,8 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
         const sessions = await tx.attendanceSession.findMany({
             where: { courseId: course.id, batchId: { in: batchIds }, date: { gte: from, lte: today } },
             select: { id: true, batchId: true, date: true },
-            orderBy: { date: 'desc' },
+            // Newest first: by day, then by when the roll call was taken.
+            orderBy: [{ date: 'desc' }, { takenAt: 'desc' }],
         });
         if (!sessions.length) return null;
 
@@ -129,15 +105,23 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                 where: { courseId: course.id, role: 'student', deletedAt: null },
                 select: { email: true, studentBatchName: true, studentRoll: true },
             }),
-            tx.studentLeaveRequest.findMany({
-                where: { courseId: course.id, status: 'APPROVED', endDate: { gte: from } },
-                select: { studentBatchName: true, studentRoll: true, startDate: true, endDate: true },
-            }),
+            portalActive
+                ? Promise.resolve([])
+                : tx.studentLeaveRequest.findMany({
+                      where: { courseId: course.id, status: 'APPROVED', endDate: { gte: from } },
+                      select: { studentBatchName: true, studentRoll: true, startDate: true, endDate: true },
+                  }),
         ]);
         return { sessions, records, students, logins, leaves };
     });
     if (!data) return;
 
+    // With the leave portal on, approved leave days come from it instead.
+    const portalLeave = portalActive
+        ? await leaveDays(course.id, data.students.map((s) => s.id), from, today)
+        : new Map<string, Set<string>>();
+
+    // Keeps the query's newest-first order (date, then takenAt).
     const sessionsByBatch = new Map<string, { id: string; date: string }[]>();
     for (const s of data.sessions) {
         const list = sessionsByBatch.get(s.batchId) ?? [];
@@ -165,32 +149,36 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
 
         const key = `${student.batchName}::${student.roll}`;
         const leaves = leavesByStudent.get(key) ?? [];
+        const portalDays = portalLeave.get(student.id);
         const streak = currentStreak(
             sessions.map((s) => ({
+                id: s.id,
                 date: s.date,
                 status: status.get(`${s.id}::${student.id}`) ?? null,
-                onLeave: leaves.some((l) => l.startDate <= s.date && s.date <= l.endDate),
+                onLeave: portalDays
+                    ? portalDays.has(s.date)
+                    : leaves.some((l) => l.startDate <= s.date && s.date <= l.endDate),
             }))
         );
         if (!streak) continue;
 
         const studentTo = cleanAddresses([loginEmail.get(key), student.email]).slice(0, 1);
-        const datesText = streak.dates.join(', ');
+        const datesText = streakDatesText(streak.dates);
         const isLate = streak.type === 'LATE';
 
         const studentThreshold = isLate ? settings.lateStreakDays : settings.absentStreakDays;
         const studentEnabled = isLate ? settings.lateStreakToStudent : settings.absentStreakToStudent;
         if (studentEnabled && streak.count >= studentThreshold) {
             const subject = isLate
-                ? `আপনি পরপর ${streak.count} দিন দেরিতে এসেছেন`
-                : `আপনি পরপর ${streak.count} দিন অনুপস্থিত`;
+                ? `আপনি পরপর ${streak.count}টি সেশনে দেরিতে এসেছেন`
+                : `আপনি পরপর ${streak.count}টি সেশনে অনুপস্থিত`;
             tallyInto(
                 result,
                 await sendAlertOnce({
                     courseId: course.id,
                     courseName: course.name,
                     kind: isLate ? 'streak_late' : 'streak_absent',
-                    dedupeKey: `streak_${isLate ? 'late' : 'absent'}:${student.id}:${streak.startDate}`,
+                    dedupeKey: `streak_${isLate ? 'late' : 'absent'}:${student.id}:${streak.startSessionId}`,
                     to: studentTo,
                     subject,
                     html: renderEmail({
@@ -200,8 +188,8 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                             [
                                 `${student.name} (রোল ${student.roll}),`,
                                 isLate
-                                    ? `আপনি পরপর ${streak.count}টি ক্লাসে দেরিতে এসেছেন (${datesText})।`
-                                    : `আপনি পরপর ${streak.count}টি ক্লাসে অনুপস্থিত ছিলেন (${datesText})।`,
+                                    ? `আপনি পরপর ${streak.count}টি সেশনে দেরিতে এসেছেন (${datesText})।`
+                                    : `আপনি পরপর ${streak.count}টি সেশনে অনুপস্থিত ছিলেন (${datesText})।`,
                                 isLate
                                     ? 'অনুগ্রহ করে সময়মতো ক্লাসে আসুন।'
                                     : 'নিয়মিত ক্লাসে আসুন। অসুস্থতা বা জরুরি কারণে না আসতে পারলে পোর্টাল থেকে ছুটির আবেদন করুন।',
@@ -222,12 +210,12 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                 courseId: course.id,
                 courseName: course.name,
                 kind: 'streak_escalation',
-                dedupeKey: `streak_escalation:${student.id}:${streak.startDate}`,
+                dedupeKey: `streak_escalation:${student.id}:${streak.startSessionId}`,
                 to: settings.staffRecipients,
-                subject: `টানা ${streak.count} দিন অনুপস্থিত — ${student.name} (${student.batchName}, রোল ${student.roll})`,
+                subject: `টানা ${streak.count}টি সেশনে অনুপস্থিত — ${student.name} (${student.batchName}, রোল ${student.roll})`,
                 html: renderEmail({
                     courseName: course.name,
-                    heading: `টানা ${streak.count} দিন অনুপস্থিত`,
+                    heading: `টানা ${streak.count}টি সেশনে অনুপস্থিত`,
                     bodyHtml:
                         detailsTable([
                             ['নাম', student.name],
@@ -253,16 +241,16 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                     courseId: course.id,
                     courseName: course.name,
                     kind: 'streak_guardian',
-                    dedupeKey: `streak_guardian:${student.id}:${streak.startDate}`,
+                    dedupeKey: `streak_guardian:${student.id}:${streak.startSessionId}`,
                     to: [student.guardianEmail],
-                    subject: `${student.name} টানা ${streak.count} দিন ক্লাসে অনুপস্থিত`,
+                    subject: `${student.name} টানা ${streak.count}টি সেশনে অনুপস্থিত`,
                     html: renderEmail({
                         courseName: course.name,
                         heading: 'অভিভাবকের প্রতি বার্তা',
                         bodyHtml: paragraphs(
                             [
                                 `${student.guardianName ? `সম্মানিত ${student.guardianName},` : 'সম্মানিত অভিভাবক,'}`,
-                                `আপনার সন্তান/পোষ্য ${student.name} (${student.batchName}, রোল ${student.roll}) পরপর ${streak.count}টি ক্লাসে অনুপস্থিত ছিলেন (${datesText})।`,
+                                `আপনার সন্তান/পোষ্য ${student.name} (${student.batchName}, রোল ${student.roll}) পরপর ${streak.count}টি সেশনে অনুপস্থিত ছিলেন (${datesText})।`,
                                 'অনুগ্রহ করে খোঁজ নিন এবং প্রয়োজনে প্রতিষ্ঠানের সাথে যোগাযোগ করুন।',
                             ].join('\n')
                         ),
@@ -277,6 +265,8 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
 async function runLeaveDigests(course: AlertCourse, settings: EmailAlertSettings, today: string, result: CourseDailyResult) {
     if (!settings.staffRecipients.length) return;
     if (!settings.leavePendingReminder && !settings.onLeaveTodayDigest) return;
+    // The leave portal sends its own reminders and digests.
+    if (await isLeavePortalActive(course.id)) return;
 
     const cutoff = new Date(Date.now() - settings.pendingReminderHours * 3_600_000);
     const { pending, onLeave } = await withCourseContext({ courseId: course.id, isSuperAdmin: false }, async (tx) => ({

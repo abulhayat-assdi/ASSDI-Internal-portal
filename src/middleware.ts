@@ -12,6 +12,7 @@ const PUBLIC_API_ROUTES = [
     '/api/incubation/public/',
     '/api/live-chat/public/',
     '/api/pronunciation/launch', // checks the session itself; signed-out browsers go to the login page
+    '/api/leave-portal/launch', // Leave Portal SSO: checks the session itself, like the pronunciation launch
     '/live-chat/',
     '/api/health',
     // Android app location batches: authenticated by a per-track bearer token,

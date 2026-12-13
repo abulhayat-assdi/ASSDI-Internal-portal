@@ -58,6 +58,11 @@ services:
       # Shared with the Bangla Pronunciation app (its PORTAL_SSO_SECRET). Optional:
       # without it the menu item shows a "can't open right now" page.
       PRONUNCIATION_SSO_SECRET: ${PRONUNCIATION_SSO_SECRET:-}
+      # Leave Portal (Gate-Access-Portal, Supabase cloud). Optional: without the
+      # Supabase URL + service-role key the course feature `leave_portal` stays inert.
+      LEAVE_PORTAL_SUPABASE_URL: ${LEAVE_PORTAL_SUPABASE_URL:-}
+      LEAVE_PORTAL_SERVICE_ROLE_KEY: ${LEAVE_PORTAL_SERVICE_ROLE_KEY:-}
+      LEAVE_PORTAL_URL: ${LEAVE_PORTAL_URL:-https://leave-portal.tasm-skill.asf.bd}
       SETUP_SECRET: ${SETUP_SECRET:-}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
       SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}

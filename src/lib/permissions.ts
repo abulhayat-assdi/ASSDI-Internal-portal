@@ -152,6 +152,8 @@ export function getRequiredPermission(pathname: string): PermissionKey | typeof 
     if (pathname !== "/dashboard" && !pathname.startsWith("/dashboard/")) return null;
 
     if (matchesPath(pathname, "/dashboard/live-chat")) return "crm_supervisor";
+    // Leave Portal mapping/sync is part of leave management (no separate checkbox).
+    if (matchesPath(pathname, "/dashboard/admin/leave-portal")) return "admin_leave";
 
     const entries = (Object.entries(PERMISSION_META) as [PermissionKey, PermissionMeta][])
         .sort((a, b) => b[1].path.length - a[1].path.length);

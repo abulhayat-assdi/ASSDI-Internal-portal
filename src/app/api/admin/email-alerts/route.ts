@@ -9,6 +9,7 @@ import { isFeatureEnabled } from "@/lib/features";
 import { isMailConfigured, paragraphs, renderEmail, sendMail } from "@/lib/mailer";
 import { EMAIL_NOTIFICATIONS_FEATURE } from "@/lib/notifications";
 import { rateLimit, HOUR } from "@/lib/rateLimit";
+import { isLeavePortalActive } from "@/lib/leavePortal/feed";
 import {
     emailAlertSettingsSchema,
     getEmailAlertSettings,
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
     const kind = params.get("kind") || undefined;
     const limit = Math.min(Math.max(Number(params.get("limit")) || 100, 1), 500);
 
-    const [settings, course, logs] = await Promise.all([
+    const [settings, course, logs, leavePortal] = await Promise.all([
         getEmailAlertSettings(courseId),
         withCourseContext({ courseId, isSuperAdmin: true }, (tx) =>
             tx.course.findUnique({ where: { id: courseId }, select: { settings: true } })
@@ -47,12 +48,15 @@ export async function GET(req: NextRequest) {
                 select: { id: true, kind: true, recipients: true, subject: true, status: true, error: true, createdAt: true },
             })
         ),
+        // Leave emails are off while the leave portal handles leave.
+        isLeavePortalActive(courseId),
     ]);
 
     return NextResponse.json({
         settings,
         mailConfigured: isMailConfigured(),
         featureEnabled: isFeatureEnabled(course?.settings, EMAIL_NOTIFICATIONS_FEATURE),
+        leavePortal,
         logs,
     });
 }

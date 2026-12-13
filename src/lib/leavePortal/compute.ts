@@ -1,0 +1,340 @@
+/**
+ * Pure computations over raw leave-portal rows (no I/O) — tested in compute.test.ts.
+ *
+ * Leave-portal facts these rely on (Gate-Access-Portal supabase/migrations):
+ *  - scan_logs(student_id, leave_id, action 'ENTRY'|'EXIT', scanned_at) — 0001_schema.sql.
+ *    ENTRY/EXIT alternates per student; an ENTRY carries the leave_id of the EXIT
+ *    it closes (process_scan, 0001_schema.sql "ENTRY: use the leave of the last EXIT").
+ *  - leave_requests.start_at / end_at are generated timestamptz columns (Dhaka
+ *    wall time → instant) — 0006_multiday_buffer_courses.sql:21-23.
+ *  - leave_requests.official (bulk / field work) — 0044_bulk_approve_bulk_leave_audit.sql:111.
+ * Bangladesh has no DST, so a Dhaka day is a fixed UTC+6 window.
+ */
+
+export type ScanAction = 'ENTRY' | 'EXIT';
+
+export interface LpScanRow {
+    id: number | string;
+    student_id: string;
+    leave_id: string | null;
+    action: ScanAction | string;
+    scanned_at: string;
+}
+
+export interface LpLeaveRow {
+    id: string;
+    student_id: string;
+    status: string;
+    official?: boolean | null;
+    reason?: string | null;
+    start_at: string;
+    end_at: string;
+}
+
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "YYYY-MM-DD" Dhaka day of an instant. */
+export function dhakaDay(d: Date): string {
+    return new Date(d.getTime() + DHAKA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Start instant of a Dhaka day. */
+export function dhakaDayStart(day: string): Date {
+    return new Date(`${day}T00:00:00+06:00`);
+}
+
+/** Exclusive end instant of a Dhaka day (start of the next day). */
+export function dhakaDayEnd(day: string): Date {
+    return new Date(dhakaDayStart(day).getTime() + DAY_MS);
+}
+
+/** Every Dhaka day touched by [start, end) — end on a midnight does not add that day. */
+export function dhakaDaysBetween(start: Date, end: Date): string[] {
+    const days: string[] = [];
+    if (!(end.getTime() > start.getTime())) {
+        days.push(dhakaDay(start));
+        return days;
+    }
+    let day = dhakaDay(start);
+    const lastInstant = new Date(end.getTime() - 1);
+    const last = dhakaDay(lastInstant);
+    for (let guard = 0; guard < 400; guard++) {
+        days.push(day);
+        if (day >= last) break;
+        day = dhakaDay(dhakaDayEnd(day));
+    }
+    return days;
+}
+
+const ts = (s: string) => new Date(s).getTime();
+
+function byTime(a: LpScanRow, b: LpScanRow): number {
+    return ts(a.scanned_at) - ts(b.scanned_at) || Number(a.id) - Number(b.id);
+}
+
+export interface ScanPair {
+    studentId: string;
+    leaveId: string | null;
+    exitAt: Date;
+    /** null = still outside */
+    entryAt: Date | null;
+}
+
+/**
+ * EXIT → next ENTRY pairs, per student, in time order. A second EXIT without
+ * an ENTRY between them (should not happen — the server alternates) closes
+ * nothing: the earlier exit is kept open-ended only if it is the last one,
+ * otherwise it ends where the next EXIT starts.
+ */
+export function pairScans(scans: LpScanRow[]): ScanPair[] {
+    const byStudent = new Map<string, LpScanRow[]>();
+    for (const s of scans) {
+        const list = byStudent.get(s.student_id) ?? [];
+        list.push(s);
+        byStudent.set(s.student_id, list);
+    }
+    const out: ScanPair[] = [];
+    for (const [studentId, list] of byStudent) {
+        list.sort(byTime);
+        let open: LpScanRow | null = null;
+        for (const s of list) {
+            if (s.action === 'EXIT') {
+                if (open) out.push({ studentId, leaveId: open.leave_id, exitAt: new Date(open.scanned_at), entryAt: new Date(s.scanned_at) });
+                open = s;
+            } else if (s.action === 'ENTRY' && open) {
+                out.push({ studentId, leaveId: open.leave_id, exitAt: new Date(open.scanned_at), entryAt: new Date(s.scanned_at) });
+                open = null;
+            }
+        }
+        if (open) out.push({ studentId, leaveId: open.leave_id, exitAt: new Date(open.scanned_at), entryAt: null });
+    }
+    return out.sort((a, b) => a.exitAt.getTime() - b.exitAt.getTime());
+}
+
+export type Presence = 'EXCUSED' | 'FIELD';
+
+/** Leave statuses that count as granted for presence (single-entry leaves become `completed` on return; a past leave may be `expired`). An EXIT is still required. */
+export const GRANTED_STATUSES = ['approved', 'completed', 'expired'];
+
+/**
+ * Who is away at `at`, keyed by leave-portal student id:
+ *  - the student has a granted leave whose window [start_at, end_at] covers `at`, AND
+ *  - their last scan at or before `at` is an EXIT (they are outside).
+ * Official leave → FIELD, otherwise EXCUSED (the EXIT's own leave decides; the
+ * covering leave is the fallback).
+ *
+ * Approved and covering but no EXIT yet → NOT away: the student has not left
+ * the gate, so they are on campus and the teacher marks what they see. A student
+ * still outside after their window ended (late return) is also not pre-filled.
+ */
+export function computePresence(leaves: LpLeaveRow[], scans: LpScanRow[], at: Date): Map<string, Presence> {
+    const t = at.getTime();
+    const covering = new Map<string, LpLeaveRow[]>();
+    const leaveById = new Map<string, LpLeaveRow>();
+    for (const l of leaves) {
+        leaveById.set(l.id, l);
+        if (!GRANTED_STATUSES.includes(l.status)) continue;
+        if (ts(l.start_at) <= t && t <= ts(l.end_at)) {
+            const list = covering.get(l.student_id) ?? [];
+            list.push(l);
+            covering.set(l.student_id, list);
+        }
+    }
+    const last = new Map<string, LpScanRow>();
+    for (const s of scans) {
+        if (ts(s.scanned_at) > t) continue;
+        const prev = last.get(s.student_id);
+        if (!prev || byTime(prev, s) < 0) last.set(s.student_id, s);
+    }
+    const out = new Map<string, Presence>();
+    for (const [studentId, list] of covering) {
+        const s = last.get(studentId);
+        if (!s || s.action !== 'EXIT') continue;
+        const leave = (s.leave_id && leaveById.get(s.leave_id)) || list[0];
+        out.set(studentId, leave.official ? 'FIELD' : 'EXCUSED');
+    }
+    return out;
+}
+
+/**
+ * Dhaka days each student was actually outside on a personal (non-official)
+ * leave: EXIT → ENTRY (or → now), clipped to the leave's end_at so a late
+ * return does not excuse the extra days. Only days within [from, to].
+ */
+export function computeLeaveDays(leaves: LpLeaveRow[], scans: LpScanRow[], from: string, to: string, now: Date = new Date()): Map<string, Set<string>> {
+    const leaveById = new Map(leaves.map((l) => [l.id, l]));
+    const out = new Map<string, Set<string>>();
+    for (const p of pairScans(scans)) {
+        const leave = p.leaveId ? leaveById.get(p.leaveId) : undefined;
+        if (!leave || leave.official) continue;
+        const back = p.entryAt ?? now;
+        const endAt = new Date(ts(leave.end_at));
+        const until = new Date(Math.max(p.exitAt.getTime(), Math.min(back.getTime(), endAt.getTime())));
+        for (const day of dhakaDaysBetween(p.exitAt, until)) {
+            if (day < from || day > to) continue;
+            const set = out.get(p.studentId) ?? new Set<string>();
+            set.add(day);
+            out.set(p.studentId, set);
+        }
+    }
+    return out;
+}
+
+export interface RawFieldTrip {
+    studentId: string;
+    leaveId: string;
+    date: string;
+    exitAt: Date;
+    entryAt: Date | null;
+    minutes: number;
+    reason: string;
+}
+
+/** EXIT → ENTRY trips on official leaves whose exit falls on a Dhaka day in [from, to]. */
+export function computeFieldTrips(leaves: LpLeaveRow[], scans: LpScanRow[], from: string, to: string, now: Date = new Date()): RawFieldTrip[] {
+    const leaveById = new Map(leaves.map((l) => [l.id, l]));
+    const out: RawFieldTrip[] = [];
+    for (const p of pairScans(scans)) {
+        const leave = p.leaveId ? leaveById.get(p.leaveId) : undefined;
+        if (!leave || !leave.official) continue;
+        const date = dhakaDay(p.exitAt);
+        if (date < from || date > to) continue;
+        const end = (p.entryAt ?? now).getTime();
+        out.push({
+            studentId: p.studentId,
+            leaveId: leave.id,
+            date,
+            exitAt: p.exitAt,
+            entryAt: p.entryAt,
+            minutes: Math.max(0, Math.floor((end - p.exitAt.getTime()) / 60000)),
+            reason: leave.reason ?? '',
+        });
+    }
+    return out;
+}
+
+// ── mobile numbers / roles ───────────────────────────────────────────────────
+
+/**
+ * Bangladesh mobile → "01XXXXXXXXX", or null. Accepts +880 / 880 / 0088 prefixes,
+ * spaces, dashes, and a missing leading 0 ("17XXXXXXXX"). When a field holds
+ * several numbers ("017…, 018…") the first valid one wins. Same rule as the
+ * leave portal's admin-users function (^01[3-9]\d{8}$).
+ */
+export function normalizeBdMobile(raw: string | null | undefined): string | null {
+    if (!raw) return null;
+    const ascii = String(raw).replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 0x09e6));
+    for (const part of ascii.split(/[,;/|]|\s{2,}|\bor\b/i)) {
+        let d = part.replace(/\D/g, '');
+        if (d.startsWith('0088')) d = d.slice(4);
+        else if (d.startsWith('88') && d.length === 13) d = d.slice(2);
+        if (d.length === 10 && d.startsWith('1')) d = `0${d}`;
+        if (/^01[3-9]\d{8}$/.test(d)) return d;
+    }
+    return null;
+}
+
+export type LpRole = 'student' | 'teacher' | 'incharge';
+
+/** Our portal role → leave-portal role. super_admin and unknown roles get null. */
+export function leavePortalRoleFor(user: { role: string; impersonatedBy?: string }): LpRole | null {
+    if (user.impersonatedBy) return null; // a super admin "logged in as" someone must not enter their leave-portal account
+    if (user.role === 'student') return 'student';
+    if (user.role === 'teacher') return 'teacher';
+    if (user.role === 'admin') return 'incharge';
+    return null;
+}
+
+/** Where each role lands in the leave portal after SSO. */
+export function roleHome(role: LpRole): '/student' | '/teacher' | '/incharge' {
+    return role === 'student' ? '/student' : role === 'teacher' ? '/teacher' : '/incharge';
+}
+
+/** `${portal}/sso?token_hash=…&type=magiclink&next=/role` */
+export function buildSsoUrl(portalUrl: string, tokenHash: string, role: LpRole): string {
+    const qs = new URLSearchParams({ token_hash: tokenHash, type: 'magiclink', next: roleHome(role) });
+    return `${portalUrl.replace(/\/+$/, '')}/sso?${qs.toString()}`;
+}
+
+/** Loose name comparison: case, spaces and dots ignored. */
+export function sameName(a: string | null | undefined, b: string | null | undefined): boolean {
+    const n = (s: string | null | undefined) => (s || '').toLowerCase().replace(/[\s.\-_'"]+/g, '');
+    return n(a).length > 0 && n(a) === n(b);
+}
+
+// ── linking an existing leave-portal profile ─────────────────────────────────
+
+export interface LpProfileRow {
+    id: string;
+    role: string;
+    status: string;
+    full_name: string;
+    mobile: string;
+    course_id: number | null;
+    batch_id: number | null;
+    roll_number: string | null;
+    removed_at?: string | null;
+}
+
+export interface LinkTarget {
+    kind: LpRole;
+    name: string;
+    lpCourseId: number;
+    /** students only */
+    lpBatchId?: number;
+    /** students: is the profile's current leave-portal batch still active? */
+    currentBatchActive?: boolean;
+    /** students: is the mapped batch active (a move needs it)? */
+    targetBatchActive?: boolean;
+    /** students: is our roll already used by another student in the mapped batch? */
+    rollTakenInTarget?: boolean;
+    /** staff: course ids in staff_courses for the profile */
+    staffCourseIds?: number[];
+}
+
+export type LinkDecision =
+    | { action: 'link'; warnings: string[] }
+    | { action: 'move'; warnings: string[] }
+    | { action: 'refuse'; error: string };
+
+/**
+ * What to do when the mobile already has a leave-portal profile.
+ *  - Never link across the student/staff line (SSO would hand over the wrong powers) → refuse.
+ *  - Student in another batch/course: if it is clearly the same person (same name),
+ *    their old batch is no longer active, the mapped batch is active and our roll is
+ *    free there → MOVE them to the mapped batch (re-enrolment). Otherwise link and warn
+ *    — their profile is left alone.
+ *  - Staff with a different staff role (teacher ↔ incharge, admin) or without the
+ *    mapped course → link and warn; the profile is left alone.
+ *  - A profile that is not active → link and warn (the leave portal refuses its login).
+ */
+export function decideExistingProfile(p: LpProfileRow, t: LinkTarget): LinkDecision {
+    if (p.removed_at) return { action: 'refuse', error: 'This mobile belongs to a removed leave-portal account.' };
+    const warnings: string[] = [];
+    if (t.kind === 'student') {
+        if (p.role !== 'student') {
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a ${p.role} account ("${p.full_name}") in the leave portal — fix the student's mobile or the leave-portal account.` };
+        }
+        const sameBatch = p.course_id === t.lpCourseId && p.batch_id === t.lpBatchId;
+        if (!sameBatch) {
+            const canMove = sameName(p.full_name, t.name) && t.currentBatchActive === false && t.targetBatchActive === true && !t.rollTakenInTarget;
+            if (canMove) {
+                warnings.push(`Moved from leave-portal course ${p.course_id} / batch ${p.batch_id} (old batch expired, same name).`);
+                if (p.status !== 'active') warnings.push(`Leave-portal account status is "${p.status}".`);
+                return { action: 'move', warnings };
+            }
+            warnings.push(`Linked to an existing leave-portal student in course ${p.course_id} / batch ${p.batch_id} (roll ${p.roll_number ?? '-'}, "${p.full_name}"), not the mapped batch — profile not changed.`);
+        }
+    } else {
+        if (p.role === 'student' || p.role === 'guard' || p.role === 'display') {
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a ${p.role} account ("${p.full_name}") in the leave portal.` };
+        }
+        if (p.role !== t.kind) warnings.push(`Leave-portal role is "${p.role}", not "${t.kind}" — not changed.`);
+        if (p.role !== 'admin' && t.staffCourseIds && !t.staffCourseIds.includes(t.lpCourseId) && p.course_id !== t.lpCourseId) {
+            warnings.push(`Leave-portal account is not assigned to the mapped course (${t.lpCourseId}) — add it there.`);
+        }
+    }
+    if (p.status !== 'active') warnings.push(`Leave-portal account status is "${p.status}" — it cannot sign in until it is active.`);
+    return { action: 'link', warnings };
+}

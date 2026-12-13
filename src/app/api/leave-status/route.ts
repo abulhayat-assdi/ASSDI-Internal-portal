@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { leavePortalActive } from "@/lib/leavePortal/accounts";
+import { leavePortalLeaveStatus } from "@/lib/leavePortal/leaveStatus";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -42,6 +44,18 @@ export async function GET(req: NextRequest) {
     }
     if (from > to) {
         return NextResponse.json({ error: "'from' date cannot be after 'to' date" }, { status: 400 });
+    }
+
+    // Leave Portal on: approved leaves come from there (old leave data stays in
+    // the old table, readable from Student Leaves → Old leave records).
+    if (await leavePortalActive(courseId).catch(() => false)) {
+        try {
+            const leaves = await leavePortalLeaveStatus(courseId, batchNames, from, to);
+            return NextResponse.json({ leaves, source: "leave_portal" });
+        } catch (err) {
+            console.error("[leave-status] leave portal read failed:", err instanceof Error ? err.message : "unknown");
+            return NextResponse.json({ error: "Leave Portal could not be reached. Try again shortly.", source: "leave_portal" }, { status: 502 });
+        }
     }
 
     // Dates are stored as ISO strings, so lexicographic comparison is
@@ -104,5 +118,6 @@ export async function GET(req: NextRequest) {
             const h = history.get(`${l.studentBatchName}::${l.studentRoll}`);
             return { ...l, totalLeaves: h?.count ?? 1, totalLeaveDays: h?.days ?? inclusiveDays(l.startDate, l.endDate) };
         }),
+        source: "portal",
     });
 }

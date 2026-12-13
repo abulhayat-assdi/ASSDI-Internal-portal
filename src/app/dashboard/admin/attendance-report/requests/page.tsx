@@ -9,11 +9,19 @@ import {
     defaultApprovalStatus,
     effectiveCorrectionStatus,
 } from "@/lib/attendance";
-import type { AttendanceCorrectionStatus, AttendanceStatus } from "@prisma/client";
+import { sessionLabel } from "@/lib/attendanceReport";
+import Link from "next/link";
+import type { AttendanceCorrectionStatus, AttendanceSessionKind, AttendanceStatus } from "@prisma/client";
 
 interface CorrectionRequest {
     id: string;
+    studentId: string;
     date: string;
+    /** The session within the day (a day can hold several). Null if the session is gone. */
+    kind: AttendanceSessionKind | null;
+    subject: string | null;
+    time: string | null;
+    takenByName: string | null;
     batchName: string;
     roll: string;
     studentName: string;
@@ -99,7 +107,7 @@ export default function AttendanceRequestsPage() {
             if (!res.ok) throw new Error(data.error || "সিদ্ধান্ত সেভ করা যায়নি।");
             toast.success(
                 decision === "APPROVED"
-                    ? `মঞ্জুর হয়েছে — ${r.date} এখন ${ATTENDANCE_LABELS[approvedStatus]}`
+                    ? `মঞ্জুর হয়েছে — ${r.date}${r.kind ? ` (${sessionLabel({ kind: r.kind, subject: r.subject, time: r.time })})` : ""} এখন ${ATTENDANCE_LABELS[approvedStatus]}`
                     : "আবেদন নাকচ করা হয়েছে"
             );
         } catch (e) {
@@ -116,8 +124,8 @@ export default function AttendanceRequestsPage() {
             <div>
                 <h1 className="text-2xl font-bold text-slate-800">হাজিরা সংশোধনের আবেদন</h1>
                 <p className="text-slate-500 text-sm mt-1">
-                    ছাত্ররা কোনো দিনের হাজিরা ভুল মনে করলে এখানে আবেদন আসে। মঞ্জুর করার সময় দিনটি কী হিসেবে
-                    ধরা হবে (Late / Present / On Leave / Absent) বেছে নিন — ছাত্র যা চেয়েছে সেটাই আগে থেকে বাছা থাকে, দরকার হলে বদলে দিন। মঞ্জুর করলে সেই দিনের
+                    ছাত্ররা কোনো সেশনের (Class / Practice) হাজিরা ভুল মনে করলে এখানে আবেদন আসে। মঞ্জুর করার সময় সেশনটি কী হিসেবে
+                    ধরা হবে (Late / Present / On Leave / Absent) বেছে নিন — ছাত্র যা চেয়েছে সেটাই আগে থেকে বাছা থাকে, দরকার হলে বদলে দিন। মঞ্জুর করলে সেই সেশনের
                     রেকর্ড সাথে সাথে বদলে যায়; নাকচ করলে রেকর্ড আগের মতোই থাকে।
                 </p>
             </div>
@@ -155,14 +163,26 @@ export default function AttendanceRequestsPage() {
                             <div className="flex flex-wrap items-start gap-3">
                                 <div className="flex-1 min-w-0">
                                     <p className="text-sm font-semibold text-slate-800">
-                                        {r.studentName}{" "}
+                                        <Link
+                                            href={`/dashboard/admin/attendance-report/student/${r.studentId}`}
+                                            className="hover:text-emerald-700 hover:underline"
+                                        >
+                                            {r.studentName}
+                                        </Link>{" "}
                                         <span className="font-normal text-slate-500">
                                             · {r.batchName} · রোল {r.roll}
                                         </span>
                                     </p>
                                     <p className="text-sm text-slate-700 mt-1">
-                                        <span className="font-mono">{r.date}</span> ·{" "}
-                                        {ATTENDANCE_LABELS[r.currentStatus]} →{" "}
+                                        <span className="font-mono">{r.date}</span>
+                                        {r.kind && (
+                                            <span className="text-slate-500">
+                                                {" "}
+                                                · {sessionLabel({ kind: r.kind, subject: r.subject, time: r.time })}
+                                                {r.takenByName ? ` (${r.takenByName})` : ""}
+                                            </span>
+                                        )}{" "}
+                                        · {ATTENDANCE_LABELS[r.currentStatus]} →{" "}
                                         <strong>{ATTENDANCE_LABELS[r.requestedStatus]}</strong>
                                         <span className="text-slate-400"> (চাওয়া হয়েছে)</span>
                                     </p>

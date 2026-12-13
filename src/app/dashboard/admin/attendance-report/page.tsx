@@ -1,9 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import toast from "react-hot-toast";
-import { exportRowsToXlsx } from "@/lib/exportRows";
-import { LOW_ATTENDANCE_THRESHOLD, today as todayStr } from "@/lib/attendance";
+import { exportSheetsToXlsx, type ExportRow } from "@/lib/exportRows";
+import {
+    ATTENDANCE_LABELS,
+    ATTENDANCE_STATUSES,
+    LOW_ATTENDANCE_THRESHOLD,
+    SESSION_KIND_LABELS,
+    today as todayStr,
+    type AttendanceTally,
+} from "@/lib/attendance";
+import { formatMinutes, type TopicRow } from "@/lib/attendanceReport";
+import type { AttendanceSessionKind, AttendanceStatus } from "@prisma/client";
 
 interface Batch {
     id: string;
@@ -16,23 +26,38 @@ interface Summary {
     roll: string;
     name: string;
     batchName: string;
-    tally: {
-        present: number;
-        absent: number;
-        late: number;
-        excused: number;
-        counted: number;
-        attended: number;
-        percentage: number | null;
-    };
+    tally: AttendanceTally;
+    byKind: Record<AttendanceSessionKind, AttendanceTally>;
+    field: { trips: number; minutes: number };
     low: boolean;
 }
 
 interface Totals {
     sessions: number;
+    classSessions: number;
+    practiceSessions: number;
+    days: number;
     students: number;
     lowCount: number;
     courseAverage: number | null;
+    fieldTrips: number;
+    fieldMinutes: number;
+}
+
+interface SessionRow {
+    id: string;
+    date: string;
+    time: string;
+    batchName: string;
+    kind: AttendanceSessionKind;
+    subject: string;
+    takenByName: string;
+    note: string;
+    counts: Record<AttendanceStatus, number>;
+}
+
+function pct(p: number | null) {
+    return p === null ? "—" : `${p}%`;
 }
 
 /** First day of the current month — a sensible default window. */
@@ -54,7 +79,10 @@ export default function AttendanceReportPage() {
 
     const [summaries, setSummaries] = useState<Summary[]>([]);
     const [totals, setTotals] = useState<Totals | null>(null);
+    const [topics, setTopics] = useState<TopicRow[]>([]);
+    const [leavePortal, setLeavePortal] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [exporting, setExporting] = useState(false);
 
     useEffect(() => {
         fetch("/api/schedule/batches")
@@ -74,6 +102,8 @@ export default function AttendanceReportPage() {
             if (!res.ok) throw new Error(data.error || "রিপোর্ট লোড করা যায়নি।");
             setSummaries(data.summaries);
             setTotals(data.totals);
+            setTopics(Array.isArray(data.topics) ? data.topics : []);
+            setLeavePortal(Boolean(data.leavePortal));
         } catch (e) {
             toast.error(e instanceof Error ? e.message : "রিপোর্ট লোড করা যায়নি।");
         } finally {
@@ -96,27 +126,111 @@ export default function AttendanceReportPage() {
         }
     };
 
+    const showField = leavePortal || summaries.some((x) => x.tally.field > 0 || x.field.trips > 0);
+    const hasPractice = (totals?.practiceSessions ?? 0) > 0;
+    const detailHref = (id: string) => `/dashboard/admin/attendance-report/student/${id}?from=${from}&to=${to}`;
+
     const exportXlsx = async () => {
         if (!rows.length) {
             toast.error("এক্সপোর্ট করার মতো কিছু নেই।");
             return;
         }
-        await exportRowsToXlsx({
-            fileName: `attendance-${batchName === "ALL" ? "all-batches" : batchName}-${from}_${to}`,
-            sheetName: "Attendance",
-            rows: rows.map((s) => ({
+        setExporting(true);
+        try {
+            // The per-session sheets need every record, so they are fetched only for the export.
+            const params = new URLSearchParams({ from, to, threshold: String(threshold), detail: "1" });
+            if (batchName !== "ALL") params.set("batchName", batchName);
+            if (showCompleted) params.set("includeArchived", "1");
+            const res = await fetch(`/api/attendance/summary?${params}`);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "এক্সপোর্ট করা যায়নি।");
+            const sessions: SessionRow[] = data.sessions ?? [];
+            const records: { sessionId: string; studentId: string; status: AttendanceStatus; note: string }[] =
+                data.records ?? [];
+
+            const studentRows: ExportRow[] = rows.map((s) => ({
                 Batch: s.batchName,
                 Roll: s.roll,
                 Name: s.name,
                 Present: s.tally.present,
                 Late: s.tally.late,
                 Absent: s.tally.absent,
-                Excused: s.tally.excused,
-                "Counted Classes": s.tally.counted,
+                "On Leave": s.tally.excused,
+                Field: s.tally.field,
+                "Counted Sessions": s.tally.counted,
+                "Attended Sessions": s.tally.attended,
                 "Attendance %": s.tally.percentage ?? "",
+                "Class %": s.byKind.CLASS.percentage ?? "",
+                "Class Sessions": s.byKind.CLASS.counted,
+                "Practice %": s.byKind.PRACTICE.percentage ?? "",
+                "Practice Sessions": s.byKind.PRACTICE.counted,
+                "Field Trips": s.field.trips,
+                "Field Minutes": s.field.minutes,
                 "Below Threshold": s.low ? "YES" : "",
-            })),
-        });
+            }));
+            const sessionRows: ExportRow[] = sessions.map((x) => ({
+                Date: x.date,
+                Time: x.time,
+                Batch: x.batchName,
+                Kind: SESSION_KIND_LABELS[x.kind],
+                Topic: x.subject,
+                "Taken By": x.takenByName,
+                Present: x.counts.PRESENT,
+                Late: x.counts.LATE,
+                Absent: x.counts.ABSENT,
+                "On Leave": x.counts.EXCUSED,
+                Field: x.counts.FIELD,
+                Note: x.note,
+            }));
+            const studentById = new Map(summaries.map((x) => [x.studentId, x]));
+            const shown = new Set(rows.map((x) => x.studentId));
+            const sessionById = new Map(sessions.map((x) => [x.id, x]));
+            const detailRows: ExportRow[] = records
+                .filter((r) => shown.has(r.studentId) && sessionById.has(r.sessionId))
+                .map((r) => ({ r, x: sessionById.get(r.sessionId)!, st: studentById.get(r.studentId)! }))
+                .sort(
+                    (a, b) =>
+                        a.x.date.localeCompare(b.x.date) ||
+                        a.x.time.localeCompare(b.x.time) ||
+                        a.st.batchName.localeCompare(b.st.batchName, undefined, { numeric: true }) ||
+                        a.st.roll.localeCompare(b.st.roll, undefined, { numeric: true })
+                )
+                .map(({ r, x, st }) => ({
+                    Date: x.date,
+                    Time: x.time,
+                    Batch: st.batchName,
+                    Kind: SESSION_KIND_LABELS[x.kind],
+                    Topic: x.subject,
+                    Roll: st.roll,
+                    Name: st.name,
+                    Status: ATTENDANCE_LABELS[r.status],
+                    Note: r.note,
+                }));
+            const topicRows: ExportRow[] = topics.map((t) => ({
+                Kind: SESSION_KIND_LABELS[t.kind],
+                Topic: t.topic,
+                Sessions: t.sessions,
+                Present: t.tally.present,
+                Late: t.tally.late,
+                Absent: t.tally.absent,
+                "On Leave": t.tally.excused,
+                Field: t.tally.field,
+                "Attendance %": t.tally.percentage ?? "",
+            }));
+            await exportSheetsToXlsx({
+                fileName: `attendance-${batchName === "ALL" ? "all-batches" : batchName}-${from}_${to}`,
+                sheets: [
+                    { name: "Students", rows: studentRows },
+                    { name: "Sessions", rows: sessionRows },
+                    { name: "Session Detail", rows: detailRows },
+                    { name: "Topics", rows: topicRows },
+                ],
+            });
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "এক্সপোর্ট করা যায়নি।");
+        } finally {
+            setExporting(false);
+        }
     };
 
     return (
@@ -125,14 +239,16 @@ export default function AttendanceReportPage() {
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">অ্যাটেনডেন্স রিপোর্ট</h1>
                     <p className="text-slate-500 text-sm mt-1">
-                        রানিং ব্যাচের উপস্থিতির হার, ব্যাচ ও তারিখ অনুযায়ী। Late counts as present; days On Leave are left out of the percentage.
+                        রানিং ব্যাচের উপস্থিতির হার, প্রতিটি সেশন (Class / Practice) ধরে। Late ও Field উপস্থিত হিসেবে গোনা হয়; On Leave হিসাবের বাইরে।
+                        কোনো ছাত্রের নামে ক্লিক করলে তার পূর্ণ বিবরণ দেখা যাবে।
                     </p>
                 </div>
                 <button
                     onClick={exportXlsx}
-                    className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700"
+                    disabled={exporting}
+                    className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-60"
                 >
-                    Excel ডাউনলোড
+                    {exporting ? "তৈরি হচ্ছে..." : "Excel ডাউনলোড"}
                 </button>
             </div>
 
@@ -187,8 +303,12 @@ export default function AttendanceReportPage() {
 
             {/* Totals */}
             {totals && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <Stat label="মোট রোল কল" value={totals.sessions} />
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                    <Stat
+                        label="মোট সেশন"
+                        value={totals.sessions}
+                        hint={`Class ${totals.classSessions} · Practice ${totals.practiceSessions} · ${totals.days} দিন`}
+                    />
                     <Stat label="ছাত্র" value={totals.students} />
                     <Stat
                         label="গড় উপস্থিতি"
@@ -199,6 +319,13 @@ export default function AttendanceReportPage() {
                         value={totals.lowCount}
                         tone={totals.lowCount > 0 ? "warn" : "normal"}
                     />
+                    {showField && (
+                        <Stat
+                            label="Field Practical"
+                            value={`${totals.fieldTrips} ট্রিপ`}
+                            hint={`বাইরে মোট ${formatMinutes(totals.fieldMinutes)}`}
+                        />
+                    )}
                 </div>
             )}
 
@@ -240,6 +367,11 @@ export default function AttendanceReportPage() {
                                 <th className="text-right px-4 py-3">Late</th>
                                 <th className="text-right px-4 py-3">Absent</th>
                                 <th className="text-right px-4 py-3">On Leave</th>
+                                {showField && <th className="text-right px-4 py-3">Field</th>}
+                                <th className="text-right px-4 py-3">সেশন</th>
+                                <th className="text-right px-4 py-3">Class</th>
+                                {hasPractice && <th className="text-right px-4 py-3">Practice</th>}
+                                {showField && <th className="text-right px-4 py-3">ট্রিপ / সময়</th>}
                                 <th className="text-right px-4 py-3">হার</th>
                             </tr>
                         </thead>
@@ -248,11 +380,28 @@ export default function AttendanceReportPage() {
                                 <tr key={s.studentId} className={s.low ? "bg-red-50/60" : undefined}>
                                     <td className="px-4 py-2.5 text-slate-500">{s.batchName}</td>
                                     <td className="px-4 py-2.5 font-mono text-xs text-slate-500">{s.roll}</td>
-                                    <td className="px-4 py-2.5 font-medium text-slate-700">{s.name}</td>
+                                    <td className="px-4 py-2.5 font-medium text-slate-700">
+                                        <Link href={detailHref(s.studentId)} className="hover:text-emerald-700 hover:underline">
+                                            {s.name}
+                                        </Link>
+                                    </td>
                                     <td className="px-4 py-2.5 text-right">{s.tally.present}</td>
                                     <td className="px-4 py-2.5 text-right">{s.tally.late}</td>
                                     <td className="px-4 py-2.5 text-right">{s.tally.absent}</td>
                                     <td className="px-4 py-2.5 text-right text-slate-400">{s.tally.excused}</td>
+                                    {showField && <td className="px-4 py-2.5 text-right text-sky-700">{s.tally.field}</td>}
+                                    <td className="px-4 py-2.5 text-right text-slate-500">
+                                        {s.tally.attended}/{s.tally.counted}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-right text-slate-600">{pct(s.byKind.CLASS.percentage)}</td>
+                                    {hasPractice && (
+                                        <td className="px-4 py-2.5 text-right text-slate-600">{pct(s.byKind.PRACTICE.percentage)}</td>
+                                    )}
+                                    {showField && (
+                                        <td className="px-4 py-2.5 text-right text-slate-500 whitespace-nowrap">
+                                            {s.field.trips ? `${s.field.trips} · ${formatMinutes(s.field.minutes)}` : "—"}
+                                        </td>
+                                    )}
                                     <td
                                         className={`px-4 py-2.5 text-right font-semibold ${
                                             s.low ? "text-red-600" : "text-slate-700"
@@ -266,6 +415,45 @@ export default function AttendanceReportPage() {
                     </table>
                 )}
             </div>
+            {/* Topic-wise */}
+            {!loading && topics.length > 0 && (
+                <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-x-auto">
+                    <div className="px-4 py-3 border-b border-slate-100">
+                        <h2 className="font-semibold text-slate-700 text-sm">বিষয়ভিত্তিক হিসাব</h2>
+                        <p className="text-xs text-slate-400 mt-0.5">প্রতিটি বিষয়ে কয়টি সেশন হয়েছে আর সব ছাত্র মিলিয়ে উপস্থিতি।</p>
+                    </div>
+                    <table className="w-full text-sm">
+                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+                            <tr>
+                                <th className="text-left px-4 py-3">ধরন</th>
+                                <th className="text-left px-4 py-3">বিষয়</th>
+                                <th className="text-right px-4 py-3">সেশন</th>
+                                {ATTENDANCE_STATUSES.map((st) => (
+                                    <th key={st} className="text-right px-4 py-3">
+                                        {ATTENDANCE_LABELS[st]}
+                                    </th>
+                                ))}
+                                <th className="text-right px-4 py-3">হার</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                            {topics.map((t) => (
+                                <tr key={`${t.kind}-${t.topic}`}>
+                                    <td className="px-4 py-2.5 text-slate-500">{SESSION_KIND_LABELS[t.kind]}</td>
+                                    <td className="px-4 py-2.5 font-medium text-slate-700">{t.topic}</td>
+                                    <td className="px-4 py-2.5 text-right">{t.sessions}</td>
+                                    <td className="px-4 py-2.5 text-right">{t.tally.present}</td>
+                                    <td className="px-4 py-2.5 text-right">{t.tally.absent}</td>
+                                    <td className="px-4 py-2.5 text-right">{t.tally.late}</td>
+                                    <td className="px-4 py-2.5 text-right text-slate-400">{t.tally.excused}</td>
+                                    <td className="px-4 py-2.5 text-right text-sky-700">{t.tally.field}</td>
+                                    <td className="px-4 py-2.5 text-right font-semibold text-slate-700">{pct(t.tally.percentage)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
         </div>
     );
 }
@@ -274,10 +462,12 @@ function Stat({
     label,
     value,
     tone = "normal",
+    hint,
 }: {
     label: string;
     value: string | number;
     tone?: "normal" | "warn";
+    hint?: string;
 }) {
     return (
         <div className="bg-white rounded-xl p-4 shadow-sm border border-slate-100">
@@ -289,6 +479,7 @@ function Stat({
             >
                 {value}
             </p>
+            {hint && <p className="text-[11px] text-slate-400 mt-1">{hint}</p>}
         </div>
     );
 }

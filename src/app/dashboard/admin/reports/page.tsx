@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import toast from "react-hot-toast";
 import { exportRowsToXlsx, exportRowsToCsv } from "@/lib/exportRows";
 import { LOW_ATTENDANCE_THRESHOLD, today as todayStr } from "@/lib/attendance";
@@ -15,7 +16,8 @@ interface StudentRow {
     name: string;
     batchName: string;
     phone: string;
-    attendance: { present: number; absent: number; late: number; excused: number; counted: number; percentage: number | null };
+    studentId?: string;
+    attendance: { present: number; absent: number; late: number; excused: number; field: number; counted: number; attended: number; percentage: number | null };
     homeworkCount: number;
     lastHomeworkDate: string | null;
     examAverage: number | null;
@@ -103,6 +105,9 @@ export default function ReportsPage() {
             Present: s.attendance.present,
             Late: s.attendance.late,
             Absent: s.attendance.absent,
+            "On Leave": s.attendance.excused,
+            Field: s.attendance.field ?? 0,
+            "Counted Sessions": s.attendance.counted,
             "Homework Submitted": s.homeworkCount,
             "Last Homework": s.lastHomeworkDate ?? "",
             "Exam Avg %": s.examAverage ?? "",
@@ -252,7 +257,18 @@ export default function ReportsPage() {
                         <tr key={`${s.batchName}-${s.roll}`} className="bg-red-50/40">
                             <td className="px-4 py-2.5 text-slate-500">{s.batchName}</td>
                             <td className="px-4 py-2.5 font-mono text-xs text-slate-500">{s.roll}</td>
-                            <td className="px-4 py-2.5 font-medium text-slate-700">{s.name}</td>
+                            <td className="px-4 py-2.5 font-medium text-slate-700">
+                                {s.studentId ? (
+                                    <Link
+                                        href={`/dashboard/admin/attendance-report/student/${s.studentId}${from ? `?from=${from}&to=${to}` : ""}`}
+                                        className="hover:text-emerald-700 hover:underline"
+                                    >
+                                        {s.name}
+                                    </Link>
+                                ) : (
+                                    s.name
+                                )}
+                            </td>
                             <td className="px-4 py-2.5 text-slate-500">{s.phone || "—"}</td>
                             <td className="px-4 py-2.5">
                                 <div className="flex flex-wrap gap-1.5">
@@ -275,7 +291,18 @@ export default function ReportsPage() {
                         <tr key={`${s.batchName}-${s.roll}`}>
                             <td className="px-4 py-2.5 text-slate-500">{s.batchName}</td>
                             <td className="px-4 py-2.5 font-mono text-xs text-slate-500">{s.roll}</td>
-                            <td className="px-4 py-2.5 font-medium text-slate-700">{s.name}</td>
+                            <td className="px-4 py-2.5 font-medium text-slate-700">
+                                {s.studentId ? (
+                                    <Link
+                                        href={`/dashboard/admin/attendance-report/student/${s.studentId}${from ? `?from=${from}&to=${to}` : ""}`}
+                                        className="hover:text-emerald-700 hover:underline"
+                                    >
+                                        {s.name}
+                                    </Link>
+                                ) : (
+                                    s.name
+                                )}
+                            </td>
                             <td className="px-4 py-2.5 text-right">{pct(s.attendance.percentage)}</td>
                             <td className="px-4 py-2.5 text-right">{s.homeworkCount}</td>
                             <td className="px-4 py-2.5 text-right text-slate-500">{s.lastHomeworkDate ?? "—"}</td>

@@ -13,7 +13,25 @@ type Leave = {
     reason: string;
     totalLeaves: number;
     totalLeaveDays: number;
+    // Leave Portal rows only
+    source?: "leave_portal";
+    startTime?: string;
+    endTime?: string;
+    official?: boolean;
+    outside?: boolean;
 };
+
+/** Badges + times for rows that come from the Leave Portal. */
+function PortalInfo({ l }: { l: Leave }) {
+    if (l.source !== "leave_portal") return null;
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs">
+            {l.startTime && l.endTime && <span className="text-slate-500">{l.startTime} – {l.endTime}</span>}
+            {l.official && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">Official / Field</span>}
+            {l.outside && <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-100">Outside now</span>}
+        </div>
+    );
+}
 
 type Batch = { id: string; name: string; status?: string };
 
@@ -48,6 +66,7 @@ export default function LeaveStatusPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
+    const [source, setSource] = useState<string>("");
 
     useEffect(() => {
         fetch("/api/schedule/batches")
@@ -76,6 +95,7 @@ export default function LeaveStatusPage() {
                 const data = await r.json();
                 if (!r.ok) throw new Error(data.error || "Failed to load leave status");
                 setLeaves(data.leaves);
+                setSource(data.source || "");
             })
             .catch((e) => {
                 if (e.name !== "AbortError") setError(e.message || "Failed to load leave status");
@@ -104,7 +124,18 @@ export default function LeaveStatusPage() {
                 <h1 className="text-2xl font-bold text-slate-900">Who&apos;s on Leave</h1>
                 <p className="text-sm text-slate-500 mt-1">
                     Students on approved leave for the selected batch and dates.
+                    {source === "leave_portal" && " (from the Leave Portal)"}
                 </p>
+                {source === "leave_portal" && (
+                    <a
+                        href="/api/leave-portal/launch?as=staff"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block mt-2 text-sm px-3 py-1.5 rounded-lg bg-[#059669] text-white hover:bg-[#047857]"
+                    >
+                        Open Leave Portal ↗
+                    </a>
+                )}
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
@@ -223,6 +254,7 @@ export default function LeaveStatusPage() {
                                             <td className="px-4 py-3 whitespace-nowrap">
                                                 {fmt(l.startDate)} – {fmt(l.endDate)}
                                                 <div className="text-xs text-slate-500">{dayCount(l.startDate, l.endDate)} day(s)</div>
+                                                <PortalInfo l={l} />
                                             </td>
                                             <td className="px-4 py-3 text-slate-700 max-w-md whitespace-pre-wrap break-words">{l.reason}</td>
                                         </tr>
@@ -250,6 +282,7 @@ export default function LeaveStatusPage() {
                                     <div>
                                         {fmt(l.startDate)} – {fmt(l.endDate)}
                                     </div>
+                                    <PortalInfo l={l} />
                                     <div className="text-slate-700 whitespace-pre-wrap break-words">{l.reason}</div>
                                 </li>
                             ))}

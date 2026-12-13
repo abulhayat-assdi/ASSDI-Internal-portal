@@ -12,6 +12,8 @@ import { countStudentsWithoutLogin } from "@/lib/notifications";
 const FAILING_EXAM_PERCENTAGE = 40;
 
 export interface StudentReportRow {
+    /** batch_students.id — links to the per-student attendance page. */
+    studentId: string;
     roll: string;
     name: string;
     batchName: string;
@@ -42,6 +44,9 @@ function average(values: number[]): number | null {
 /**
  * GET /api/reports/overview?batchName=&from=&to=&threshold=
  *
+ * Attendance is counted per session (Class and Practice alike); FIELD counts
+ * as attended and EXCUSED is left out (see tally()).
+ *
  * One read of the four things the portal already records — attendance,
  * homework, exam results and the roster — rolled up per student and per
  * batch. Exam results and homework are keyed by (batch, roll) rather than by
@@ -68,6 +73,12 @@ export async function GET(req: NextRequest) {
             : LOW_ATTENDANCE_THRESHOLD;
 
     const dateStringFilter = from || to ? { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } : undefined;
+
+    // Students with no login never receive an email notification and cannot
+    // see any of this themselves — worth showing next to the rest. Read before
+    // the main transaction: it opens its own, and nesting it inside the open
+    // one can starve the connection pool (P2028 "Unable to start a transaction").
+    const withoutLogin = await countStudentsWithoutLogin(courseId);
 
     return withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
         const batchFilter = batchName && batchName !== "ALL" ? { batchName } : {};
@@ -150,6 +161,7 @@ export async function GET(req: NextRequest) {
             }
 
             return {
+                studentId: s.id,
                 roll: s.roll,
                 name: s.name,
                 batchName: s.batchName,
@@ -188,9 +200,6 @@ export async function GET(req: NextRequest) {
             };
         });
 
-        // Students with no login never receive an email notification and
-        // cannot see any of this themselves — worth showing next to the rest.
-        const withoutLogin = await countStudentsWithoutLogin(courseId);
 
         return NextResponse.json({
             range: { from: from ?? null, to: to ?? null },

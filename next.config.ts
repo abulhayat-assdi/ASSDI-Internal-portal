@@ -7,6 +7,18 @@ import type { NextConfig } from "next";
 // served off the new host.
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'tasm-skill.asf.bd';
 
+// The Leave Portal (Gate-Access-Portal) opens in a cross-origin frame on the
+// leave pages and needs the camera there for Self Scan. A Permissions-Policy
+// of camera=() on the parent page would block it even with allow="camera", so
+// its origin is allowed explicitly. Read at build time; the default is the live one.
+const LEAVE_PORTAL_ORIGIN = (() => {
+    try {
+        return new URL(process.env.LEAVE_PORTAL_URL || 'https://leave-portal.tasm-skill.asf.bd').origin;
+    } catch {
+        return 'https://leave-portal.tasm-skill.asf.bd';
+    }
+})();
+
 const nextConfig: NextConfig = {
     outputFileTracingRoot: process.cwd(),
     output: 'standalone',
@@ -85,16 +97,21 @@ const nextConfig: NextConfig = {
             // to be allowed for the whole area because of client-side navigation.
             {
                 source: '/student-dashboard/:path*',
-                headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(self)' }],
+                headers: [{ key: 'Permissions-Policy', value: `camera=("${LEAVE_PORTAL_ORIGIN}"), microphone=(self "${LEAVE_PORTAL_ORIGIN}"), geolocation=(self)` }],
             },
             {
                 source: '/dashboard/:path*',
-                headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' }],
+                headers: [{ key: 'Permissions-Policy', value: `camera=("${LEAVE_PORTAL_ORIGIN}"), microphone=(self "${LEAVE_PORTAL_ORIGIN}"), geolocation=()` }],
             },
             // The Bangla Pronunciation launcher answers inside that frame (its
             // "can't open" page), so the portal's own pages may frame it.
             {
                 source: '/api/pronunciation/launch',
+                headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
+            },
+            // Same for the Leave Portal launcher (its error / "log in" pages answer inside the frame).
+            {
+                source: '/api/leave-portal/launch',
                 headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
             },
             // Stored files (PDF, images, video) open inside the homework review

@@ -11,19 +11,18 @@ vi.mock('../mailer', () => ({
 }));
 
 import { currentStreak } from './daily';
+import { longestStreaks, streakDatesText } from './streak';
 import { parseEmailAlertSettings, DEFAULT_EMAIL_ALERT_SETTINGS } from './settingsSchema';
 
-// Newest first, like the job builds it.
-const d = (date: string, status: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | null, onLeave = false) => ({
-    date,
-    status,
-    onLeave,
-});
+type S = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | 'FIELD' | null;
+
+// Newest first, like the job builds it. The id defaults to the date (one session that day).
+const d = (date: string, status: S, onLeave = false, id = date) => ({ id, date, status, onLeave });
 
 describe('currentStreak', () => {
-    it('counts consecutive absences back from the latest roll call', () => {
+    it('counts consecutive absences back from the latest session', () => {
         const s = currentStreak([d('2026-11-12', 'ABSENT'), d('2026-11-11', 'ABSENT'), d('2026-11-10', 'PRESENT')]);
-        expect(s).toMatchObject({ type: 'ABSENT', count: 2, startDate: '2026-11-11', endDate: '2026-11-12' });
+        expect(s).toMatchObject({ type: 'ABSENT', count: 2, startDate: '2026-11-11', endDate: '2026-11-12', startSessionId: '2026-11-11' });
     });
 
     it('counts consecutive lates separately from absences', () => {
@@ -31,13 +30,14 @@ describe('currentStreak', () => {
         expect(s).toMatchObject({ type: 'LATE', count: 2 });
     });
 
-    it('a late day breaks an absence streak', () => {
+    it('a late session breaks an absence streak', () => {
         const s = currentStreak([d('2026-11-12', 'ABSENT'), d('2026-11-11', 'LATE'), d('2026-11-10', 'ABSENT')]);
         expect(s).toMatchObject({ type: 'ABSENT', count: 1 });
     });
 
-    it('skips excused days, approved leave and days with no record without breaking the streak', () => {
+    it('skips excused, field, approved-leave and unrecorded sessions without breaking the streak', () => {
         const s = currentStreak([
+            d('2026-11-13', 'FIELD'),
             d('2026-11-12', 'ABSENT'),
             d('2026-11-11', 'EXCUSED'),
             d('2026-11-10', 'ABSENT', true),
@@ -48,9 +48,68 @@ describe('currentStreak', () => {
         expect(s).toMatchObject({ type: 'ABSENT', count: 2, startDate: '2026-11-08', dates: ['2026-11-08', '2026-11-12'] });
     });
 
-    it('returns null when the latest counted day is present', () => {
+    it('counts sessions, not days: several sessions on one day each count', () => {
+        // Newest first: the afternoon practice, then the morning class, then yesterday.
+        const s = currentStreak([
+            d('2026-11-12', 'LATE', false, 'pm'),
+            d('2026-11-12', 'LATE', false, 'am'),
+            d('2026-11-11', 'LATE', false, 'y'),
+            d('2026-11-10', 'PRESENT', false, 'x'),
+        ]);
+        expect(s).toMatchObject({
+            type: 'LATE',
+            count: 3,
+            startSessionId: 'y',
+            dates: ['2026-11-11', '2026-11-12', '2026-11-12'],
+        });
+    });
+
+    it('a present session in the middle of a day breaks the streak', () => {
+        const s = currentStreak([
+            d('2026-11-12', 'ABSENT', false, 'pm'),
+            d('2026-11-12', 'PRESENT', false, 'am'),
+            d('2026-11-11', 'ABSENT', false, 'y'),
+        ]);
+        expect(s).toMatchObject({ type: 'ABSENT', count: 1, startSessionId: 'pm' });
+    });
+
+    it('keeps the same start session while the streak grows, so the dedupe key is stable', () => {
+        const before = currentStreak([d('2026-11-11', 'ABSENT', false, 'b'), d('2026-11-10', 'ABSENT', false, 'a')]);
+        const after = currentStreak([
+            d('2026-11-12', 'ABSENT', false, 'c'),
+            d('2026-11-11', 'ABSENT', false, 'b'),
+            d('2026-11-10', 'ABSENT', false, 'a'),
+        ]);
+        expect(before?.startSessionId).toBe('a');
+        expect(after?.startSessionId).toBe('a');
+    });
+
+    it('returns null when the latest counted session is present', () => {
         expect(currentStreak([d('2026-11-12', 'PRESENT'), d('2026-11-11', 'ABSENT')])).toBeNull();
+        expect(currentStreak([d('2026-11-12', 'FIELD')])).toBeNull();
         expect(currentStreak([])).toBeNull();
+    });
+});
+
+describe('longestStreaks', () => {
+    it('finds the longest late and absent runs, oldest first, skipping leave and field', () => {
+        const s = longestStreaks([
+            d('a', 'ABSENT'),
+            d('b', 'ABSENT'),
+            d('c', 'FIELD'),
+            d('d', 'ABSENT'),
+            d('e', 'PRESENT'),
+            d('f', 'LATE'),
+            d('g', 'LATE'),
+            d('h', 'ABSENT'),
+        ]);
+        expect(s).toEqual({ ABSENT: 3, LATE: 2 });
+    });
+});
+
+describe('streakDatesText', () => {
+    it('lists each date once with its session count', () => {
+        expect(streakDatesText(['2026-11-11', '2026-11-12', '2026-11-12'])).toBe('2026-11-11, 2026-11-12 (2টি সেশন)');
     });
 });
 

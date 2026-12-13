@@ -1,7 +1,9 @@
 import { withCourseContext } from '../db';
 import { paragraphs, renderEmail } from '../mailer';
 import { ATTENDANCE_LABELS } from '../attendance';
-import type { AttendanceStatus } from '@prisma/client';
+import type { AttendanceSessionKind, AttendanceStatus } from '@prisma/client';
+import { sessionLabel } from '../attendanceReport';
+import { isLeavePortalActive } from '../leavePortal/feed';
 import { detailsTable, leavePeriod, loadAlertContext, portalUrl } from './common';
 import { cleanAddresses, sendAlertOnce } from './send';
 
@@ -49,6 +51,8 @@ export function notifyNewLeaveRequest(leave: {
     attachmentUrl?: string | null;
 }): void {
     background(`leave_new ${leave.id}`, async () => {
+        // With the leave portal on, it sends its own leave emails.
+        if (await isLeavePortalActive(leave.courseId)) return;
         const ctx = await loadAlertContext(leave.courseId);
         if (!ctx) return;
         const { course, settings } = ctx;
@@ -120,6 +124,8 @@ export function notifyNewCorrectionRequest(req: {
     currentStatus: AttendanceStatus;
     requestedStatus: AttendanceStatus;
     reason: string;
+    /** Which of the day's sessions the request is about. */
+    session?: { kind: AttendanceSessionKind; subject: string; time?: string | null };
 }): void {
     background(`correction_new ${req.id}`, async () => {
         const ctx = await loadAlertContext(req.courseId);
@@ -143,6 +149,7 @@ export function notifyNewCorrectionRequest(req: {
                         ['ব্যাচ', req.batchName],
                         ['রোল', req.roll],
                         ['তারিখ', req.date],
+                        ['সেশন', req.session ? sessionLabel(req.session) : null],
                         ['বর্তমান', ATTENDANCE_LABELS[req.currentStatus]],
                         ['চাওয়া হয়েছে', ATTENDANCE_LABELS[req.requestedStatus]],
                         ['কারণ', req.reason],

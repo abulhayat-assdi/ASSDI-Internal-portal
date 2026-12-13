@@ -7,6 +7,7 @@ import { getServerSessionUser } from "@/lib/auth";
 import { createStudentLeaveRequest } from "@/lib/studentLeaveDb";
 import { validateLeaveWindow } from "@/lib/leaveDuration";
 import { notifyNewLeaveRequest } from "@/lib/emailAlerts/events";
+import { isLeavePortalActive } from "@/lib/leavePortal/feed";
 
 export async function GET() {
     try {
@@ -99,6 +100,10 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
         const courseId = session.courseId;
+        // The Leave Portal replaces the old leave form for this course.
+        if (await isLeavePortalActive(courseId)) {
+            return NextResponse.json({ error: "ছুটির আবেদন এখন Leave Portal-এ করতে হবে।" }, { status: 409 });
+        }
 
         const { startDate, endDate, startTime, endTime, reason, attachmentUrl, attachmentName, studentPhone: reqPhone } = await req.json();
 

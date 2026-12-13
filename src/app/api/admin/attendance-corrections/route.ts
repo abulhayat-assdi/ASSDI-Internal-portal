@@ -5,7 +5,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, hasRequiredPermission, isAdmin } from "@/lib/auth";
-import { ATTENDANCE_LABELS, ATTENDANCE_STATUSES } from "@/lib/attendance";
+import { ATTENDANCE_LABELS, ATTENDANCE_STATUSES, dhakaTime } from "@/lib/attendance";
+import { sessionLabel } from "@/lib/attendanceReport";
 import { logActivity } from "@/lib/activityLog";
 import { notifyStudentOfAttendanceCorrection } from "@/lib/notifications";
 
@@ -54,10 +55,20 @@ export async function GET(req: NextRequest) {
                 // newest first once it is history.
                 orderBy: { createdAt: status === "PENDING" ? "asc" : "desc" },
                 take: 500,
+                include: { session: { select: { kind: true, subject: true, takenAt: true, takenByName: true } } },
             }),
             tx.attendanceCorrectionRequest.count({ where: { courseId, status: "PENDING" } }),
         ]);
-        return NextResponse.json({ requests, pendingCount });
+        // A day can hold several sessions: say which one each request is about.
+        const out = requests.map(({ session, ...r }) => ({
+            ...r,
+            kind: session?.kind ?? null,
+            subject: session?.subject ?? null,
+            takenAt: session?.takenAt ?? null,
+            time: session ? dhakaTime(session.takenAt) : null,
+            takenByName: session?.takenByName ?? null,
+        }));
+        return NextResponse.json({ requests: out, pendingCount });
     });
 }
 
@@ -100,7 +111,10 @@ export async function PATCH(req: NextRequest) {
                     reviewedAt: new Date(),
                 },
             });
-            const request = await tx.attendanceCorrectionRequest.findFirst({ where: { id, courseId } });
+            const request = await tx.attendanceCorrectionRequest.findFirst({
+                where: { id, courseId },
+                include: { session: { select: { kind: true, subject: true, takenAt: true } } },
+            });
             if (!request) return { error: "আবেদনটি পাওয়া যায়নি।", status: 404 as const };
             if (claimed.count === 0) {
                 return { error: "এই আবেদনের সিদ্ধান্ত আগেই দেওয়া হয়েছে।", status: 409 as const };
@@ -130,12 +144,13 @@ export async function PATCH(req: NextRequest) {
                 actionType: approved ? "ATTENDANCE_CORRECTION_APPROVED" : "ATTENDANCE_CORRECTION_REJECTED",
                 targetType: "attendance_correction_request",
                 targetId: request.id,
-                description: `${user.displayName} ${request.batchName} ব্যাচের রোল ${request.roll}-এর ${request.date} তারিখের হাজিরা সংশোধনের আবেদন ${
+                description: `${user.displayName} ${request.batchName} ব্যাচের রোল ${request.roll}-এর ${request.date} তারিখের ${sessionLabel({ kind: request.session.kind, subject: request.session.subject, time: dhakaTime(request.session.takenAt) })} সেশনের হাজিরা সংশোধনের আবেদন ${
                     approvedStatus ? `"${ATTENDANCE_LABELS[approvedStatus]}" হিসেবে মঞ্জুর` : "নাকচ"
                 } করেছেন`,
             });
 
-            return { request };
+            const { session, ...plain } = request;
+            return { request: plain, session };
         });
 
         if ("error" in result) {
@@ -150,7 +165,12 @@ export async function PATCH(req: NextRequest) {
             roll: result.request.roll,
             studentName: result.request.studentName,
             approved,
-            date: result.request.date,
+            // The mail says which session of the day it was.
+            date: `${result.request.date} · ${sessionLabel({
+                kind: result.session.kind,
+                subject: result.session.subject,
+                time: dhakaTime(result.session.takenAt),
+            })}`,
             appliedLabel: approvedStatus ? ATTENDANCE_LABELS[approvedStatus] : null,
             reviewNote: result.request.reviewNote,
         });

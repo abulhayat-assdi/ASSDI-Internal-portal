@@ -65,3 +65,28 @@ export function exportRowsToCsv({ fileName, rows, columns }: Omit<ExportOptions,
     link.click();
     URL.revokeObjectURL(url);
 }
+
+/** Several sheets in one .xlsx download (empty sheets are skipped). */
+export async function exportSheetsToXlsx({
+    fileName,
+    sheets,
+}: {
+    fileName: string;
+    sheets: { name: string; rows: ExportRow[]; columns?: string[] }[];
+}) {
+    const filled = sheets.filter((s) => s.rows.length);
+    if (!filled.length) return;
+
+    const XLSX = await import("xlsx");
+    const book = XLSX.utils.book_new();
+    for (const s of filled) {
+        const headers = s.columns ?? Object.keys(s.rows[0]);
+        const body = s.rows.map((row) => headers.map((h) => row[h] ?? ""));
+        const sheet = XLSX.utils.aoa_to_sheet([headers, ...body]);
+        sheet["!cols"] = headers.map((h, i) => ({
+            wch: Math.min(40, Math.max(h.length + 2, ...body.slice(0, 2000).map((r) => String(r[i] ?? "").length + 2))),
+        }));
+        XLSX.utils.book_append_sheet(book, sheet, s.name.slice(0, 31));
+    }
+    XLSX.writeFile(book, `${fileName}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+}

@@ -52,6 +52,7 @@ const teacherAdminTopNavItems: NavItem[] = [
     { href: "/dashboard/teacher-attendance", label: "Teacher Attendance", icon: "🧑‍🏫", permission: "teacher_attendance", feature: "attendance" },
     { href: "/dashboard/leave-status", label: "Who's on Leave", icon: "📋", permission: null, feature: "student_leaves" },
     { href: "/dashboard/student-leaves", label: "Student Leaves", icon: "🏖️", permission: "admin_leave", feature: "student_leaves" },
+    { href: "/dashboard/admin/leave-portal", label: "Leave Portal Setup", icon: "🔗", permission: "admin_leave", feature: "leave_portal" },
     { href: "/dashboard/student-leaves/email-alerts", label: "Email Alerts", icon: "📧", permission: "admin_leave", feature: "email_notifications" },
 ];
 
@@ -145,7 +146,7 @@ const studentNavItems: NavItem[] = [
     { href: "/student-dashboard/attendance", label: "My Attendance", icon: "🗓️", permission: null, feature: "attendance" },
     { href: "/student-dashboard/deployments", label: "My Deployments", icon: "🚀", permission: null, feature: "deployments" },
     { href: "/student-dashboard/profile", label: "Profile", icon: "👤", permission: null },
-    { href: "/student-dashboard/leave", label: "Leave Request", icon: "🏖️", permission: null },
+    { href: "/student-dashboard/leave", label: "Leave Request", icon: "🏖️", permission: null, feature: "student_leaves" },
     { href: "/student-dashboard/library", label: "Book Library", icon: "📖", permission: null, feature: "library" },
     { href: "/student-dashboard/feedback", label: "Feedback", icon: "💬", permission: null, feature: "feedback" },
     { href: "/student-dashboard/cv", label: "My CV", icon: "📄", permission: null, feature: "cv_builder" },
@@ -242,8 +243,11 @@ export default function Sidebar({ variant }: SidebarProps = {}) {
         if (item.feature === "live_chat" && (loading || features.live_chat !== true || features.crm !== true)) return false;
         if (item.feature === "crm" && (loading || features.crm !== true)) return false;
         if (item.feature === "pronunciation" && (loading || features.pronunciation !== true)) return false;
+        if (item.feature === "leave_portal" && (loading || features.leave_portal !== true)) return false;
         if (loading) return true; // show all while loading
-        if (item.feature && Object.keys(features).length > 0) {
+        // Leave pages stay when the old leave feature is off but the Leave Portal is on (they open it).
+        const leaveViaPortal = item.feature === "student_leaves" && features.leave_portal === true;
+        if (item.feature && !leaveViaPortal && Object.keys(features).length > 0) {
             if (item.feature === 'crm' ? features.crm !== true : features[item.feature] === false) return false;
         }
         if (isStudent) return true;

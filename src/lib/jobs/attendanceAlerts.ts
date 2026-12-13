@@ -5,6 +5,8 @@ import { EMAIL_NOTIFICATIONS_FEATURE } from '../notifications';
 import { getEmailAlertSettings } from '../emailAlerts/settings';
 import { LOW_ATTENDANCE_THRESHOLD, tally, today } from '../attendance';
 import type { AttendanceStatus, Prisma } from '@prisma/client';
+import { compareSessions } from '../attendanceReport';
+import { currentStreak } from '../emailAlerts/streak';
 
 /**
  * The daily attendance sweep.
@@ -26,7 +28,7 @@ const STUDENT_WARN_INTERVAL_DAYS = 7;
 const DIGEST_INTERVAL_DAYS = 7;
 /** How far back attendance is measured for these alerts. */
 const WINDOW_DAYS = 30;
-/** Consecutive absent days that earn a mention in the digest. */
+/** Consecutive absent sessions that earn a mention in the digest. */
 const ABSENCE_STREAK = 3;
 
 interface AlertState {
@@ -97,7 +99,7 @@ async function runForCourse(course: {
     const data = await withCourseContext({ courseId: course.id, isSuperAdmin: false }, async (tx) => {
         const sessions = await tx.attendanceSession.findMany({
             where: { courseId: course.id, date: { gte: from, lte: todayStr } },
-            select: { id: true, date: true },
+            select: { id: true, date: true, takenAt: true },
         });
         if (!sessions.length) return null;
 
@@ -121,10 +123,11 @@ async function runForCourse(course: {
 
     if (!data) return { ...base, skipped: 'no-data' };
 
-    const sessionDate = new Map(data.sessions.map((s) => [s.id, s.date]));
-    const byStudent = new Map<string, { status: AttendanceStatus; date: string }[]>();
+    const sessionById = new Map(data.sessions.map((s) => [s.id, s]));
+    const byStudent = new Map<string, { id: string; status: AttendanceStatus; date: string; takenAt: Date }[]>();
     for (const r of data.records) {
-        const entry = { status: r.status, date: sessionDate.get(r.sessionId) ?? '' };
+        const s = sessionById.get(r.sessionId);
+        const entry = { id: r.sessionId, status: r.status, date: s?.date ?? '', takenAt: s?.takenAt ?? new Date(0) };
         const list = byStudent.get(r.studentId);
         if (list) list.push(entry);
         else byStudent.set(r.studentId, [entry]);
@@ -138,29 +141,28 @@ async function runForCourse(course: {
     const warnedOn = { ...(state.warnedOn ?? {}) };
 
     const lowStudents: { name: string; roll: string; batchName: string; phone: string; percentage: number }[] = [];
-    const streakStudents: { name: string; roll: string; batchName: string; phone: string; days: number }[] = [];
+    const streakStudents: { name: string; roll: string; batchName: string; phone: string; sessions: number }[] = [];
     let warned = 0;
 
     for (const student of data.students) {
-        const entries = (byStudent.get(student.id) ?? []).sort((a, b) => a.date.localeCompare(b.date));
+        // Oldest first, by day and then by when the roll call was taken.
+        const entries = (byStudent.get(student.id) ?? []).sort(compareSessions);
         if (!entries.length) continue;
 
         const t = tally(entries.map((e) => e.status));
         const key = `${student.batchName}::${student.roll}`;
 
-        // Consecutive absences, counted backwards from the most recent day.
-        let streak = 0;
-        for (let i = entries.length - 1; i >= 0; i--) {
-            if (entries[i].status === 'ABSENT') streak++;
-            else break;
-        }
+        // Consecutive absent sessions, counted back from the most recent one.
+        // On Leave and Field sessions are skipped, as in the streak emails.
+        const current = currentStreak([...entries].reverse());
+        const streak = current?.type === 'ABSENT' ? current.count : 0;
         if (streak >= ABSENCE_STREAK) {
             streakStudents.push({
                 name: student.name,
                 roll: student.roll,
                 batchName: student.batchName,
                 phone: student.phone,
-                days: streak,
+                sessions: streak,
             });
         }
 
@@ -193,7 +195,7 @@ async function runForCourse(course: {
                     [
                         `${student.name} (রোল ${student.roll}),`,
                         `গত ${WINDOW_DAYS} দিনে আপনার উপস্থিতির হার ${t.percentage}% — যা প্রয়োজনীয় ${threshold}%-এর নিচে।`,
-                        `উপস্থিত ${t.attended}টি, অনুপস্থিত ${t.absent}টি ক্লাস।`,
+                        `উপস্থিত ${t.attended}টি, অনুপস্থিত ${t.absent}টি সেশন।`,
                         'নিয়মিত ক্লাসে আসুন। কোনো সমস্যা থাকলে অ্যাডমিনের সাথে কথা বলুন।',
                     ].join('\n')
                 ),
@@ -228,10 +230,10 @@ async function runForCourse(course: {
                         `<li>${s.batchName} · রোল ${s.roll} · ${s.name} — <strong>${s.percentage}%</strong>${s.phone ? ` · ${s.phone}` : ''}</li>`
                 );
             const streakRows = streakStudents
-                .sort((a, b) => b.days - a.days)
+                .sort((a, b) => b.sessions - a.sessions)
                 .map(
                     (s) =>
-                        `<li>${s.batchName} · রোল ${s.roll} · ${s.name} — টানা <strong>${s.days} দিন</strong> অনুপস্থিত${s.phone ? ` · ${s.phone}` : ''}</li>`
+                        `<li>${s.batchName} · রোল ${s.roll} · ${s.name} — টানা <strong>${s.sessions}টি সেশনে</strong> অনুপস্থিত${s.phone ? ` · ${s.phone}` : ''}</li>`
                 );
 
             const ok = await sendMail({
@@ -247,7 +249,7 @@ async function runForCourse(course: {
                             ? `<p style="margin:0 0 6px;"><strong>${threshold}%-এর নিচে (${lowRows.length} জন):</strong></p>${list(lowRows)}`
                             : '') +
                         (streakRows.length
-                            ? `<p style="margin:0 0 6px;"><strong>টানা ${ABSENCE_STREAK} দিন বা তার বেশি অনুপস্থিত (${streakRows.length} জন):</strong></p>${list(streakRows)}`
+                            ? `<p style="margin:0 0 6px;"><strong>টানা ${ABSENCE_STREAK}টি বা তার বেশি সেশনে অনুপস্থিত (${streakRows.length} জন):</strong></p>${list(streakRows)}`
                             : ''),
                     ctaLabel: 'পূর্ণ রিপোর্ট দেখুন',
                     ctaUrl: portalUrl(course.slug, '/dashboard/admin/attendance-report'),

@@ -23,6 +23,17 @@ describe("attendance correction approval status", () => {
         expect(correctionOptions("LATE")).toEqual(["PRESENT", "EXCUSED", "ABSENT"]);
     });
 
+    it("never lets the student ask for FIELD; only a reviewer may set it", () => {
+        expect(correctionOptions("FIELD")).toEqual(["LATE", "PRESENT", "EXCUSED", "ABSENT"]);
+        expect(CORRECTION_APPROVAL_OPTIONS).toContain("FIELD");
+    });
+
+    it("keeps a FIELD approval as FIELD", () => {
+        expect(
+            effectiveCorrectionStatus({ status: "APPROVED", requestedStatus: "PRESENT", approvedStatus: "FIELD" })
+        ).toBe("FIELD");
+    });
+
     it("uses the reviewer's choice when one was made", () => {
         expect(
             effectiveCorrectionStatus({ status: "APPROVED", requestedStatus: "PRESENT", approvedStatus: "LATE" })
