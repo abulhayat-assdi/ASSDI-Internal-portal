@@ -122,13 +122,13 @@ describe("computePresence", () => {
         const scans = [scan("a", "L1", "EXIT", "2026-12-10T09:30:00"), scan("a", "L1", "ENTRY", "2026-12-10T12:30:00")];
         expect(computePresence(leaves, scans, at).get("a")).toBe("EXCUSED");
     });
-    it("window not covering `at` (late, still outside) → not pre-filled; rejected leaves ignored", () => {
+    it("window not covering `at` (late, still outside) → LATE; rejected leaves ignored", () => {
         const late = computePresence(
             [leave("L1", "a", "2026-12-10T07:00:00", "2026-12-10T10:00:00")],
             [scan("a", "L1", "EXIT", "2026-12-10T07:30:00")],
             at,
         );
-        expect(late.size).toBe(0);
+        expect(late.get("a")).toBe("LATE");
         const rejected = computePresence(
             [leave("L1", "a", "2026-12-10T09:00:00", "2026-12-10T13:00:00", { status: "rejected" })],
             [scan("a", null, "EXIT", "2026-12-10T09:30:00")],
@@ -182,6 +182,16 @@ describe("buildSsoUrl target", () => {
         expect(new URL(buildSsoUrl("https://lp.example", "t", "incharge", "display")).searchParams.get("next")).toBe("/display");
         expect(new URL(buildSsoUrl("https://lp.example", "t", "teacher", "display")).searchParams.get("next")).toBe("/display");
         expect(new URL(buildSsoUrl("https://lp.example", "t", "student", "display")).searchParams.get("next")).toBe("/student");
+    });
+});
+
+describe("computePresence overdue", () => {
+    it("still outside after the leave ended → LATE; came back → nothing; inside the window → EXCUSED", () => {
+        const l = leave("L1", "s1", "2026-12-14T15:00:00", "2026-12-14T21:00:00");
+        const at = new Date(d("2026-12-14T21:30:00"));
+        expect(computePresence([l], [scan("s1", "L1", "EXIT", "2026-12-14T15:20:00")], at).get("s1")).toBe("LATE");
+        expect(computePresence([l], [scan("s1", "L1", "EXIT", "2026-12-14T15:20:00"), scan("s1", "L1", "ENTRY", "2026-12-14T21:10:00")], at).has("s1")).toBe(false);
+        expect(computePresence([l], [scan("s1", "L1", "EXIT", "2026-12-14T15:20:00")], new Date(d("2026-12-14T18:00:00"))).get("s1")).toBe("EXCUSED");
     });
 });
 

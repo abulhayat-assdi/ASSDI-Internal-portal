@@ -8,19 +8,19 @@ import { isValidDate, today } from "@/lib/attendance";
 import { presenceMoment } from "@/lib/attendanceSession";
 import { isLeavePortalActive, presenceAt } from "@/lib/leavePortal/feed";
 
-type AwayItem = { studentId: string; status: "EXCUSED" | "FIELD" };
+type AwayItem = { studentId: string; status: "EXCUSED" | "FIELD" | "LATE" };
 
 /**
  * GET /api/attendance/leaves?batchName=&date=
  *
- * → `{ items: [{ studentId, status: 'EXCUSED' | 'FIELD' }], source: 'leave_portal' | 'local' }`
+ * → `{ items: [{ studentId, status: 'EXCUSED' | 'FIELD' | 'LATE' }], source: 'leave_portal' | 'local' }`
  *
  * The batch's students who are away for a roll call on `date`. The roll-call
  * screen pre-marks them; the teacher can still override any of them.
  *
  * - Leave portal on for the course: whoever the portal says is out right now
  *   (or at midday, for a past date) — Official (bulk) leave → FIELD, personal
- *   leave → EXCUSED.
+ *   leave → EXCUSED, still outside after the leave ended → LATE.
  * - Otherwise: students with an APPROVED leave covering `date` → EXCUSED.
  */
 export async function GET(req: NextRequest) {

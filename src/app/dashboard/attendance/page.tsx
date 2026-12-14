@@ -97,6 +97,27 @@ export default function AttendancePage() {
         loadDay();
     }, [loadDay]);
 
+    /**
+     * Who is outside changes through the day, so it is read again right when a
+     * roll call is opened (the page may have been open since the morning).
+     */
+    const [opening, setOpening] = useState(false);
+    const openEditor = async (target: RollCallSession | "new") => {
+        setOpening(true);
+        try {
+            const res = await fetch(`/api/attendance/leaves?batchName=${encodeURIComponent(batchName)}&date=${date}`);
+            if (res.ok) {
+                const data: { items?: { studentId: string; status: AttendanceStatus }[] } = await res.json();
+                setAway(new Map((data.items ?? []).map((i) => [i.studentId, i.status])));
+            }
+        } catch {
+            /* keep what was loaded with the page */
+        } finally {
+            setOpening(false);
+        }
+        setEditor(target);
+    };
+
     const onSaved = (saved: RollCallSession) => {
         setSessions((list) => {
             const i = list.findIndex((s) => s.id === saved.id);
@@ -190,11 +211,11 @@ export default function AttendancePage() {
                         </h2>
                         <span className="flex-1" />
                         <button
-                            onClick={() => setEditor("new")}
-                            disabled={loading || !batchName || students.length === 0}
+                            onClick={() => openEditor("new")}
+                            disabled={loading || opening || !batchName || students.length === 0}
                             className="w-full sm:w-auto bg-emerald-600 text-white px-5 py-2.5 rounded-xl hover:bg-emerald-700 transition font-medium text-sm disabled:opacity-60"
                         >
-                            + নতুন রোল কল (New session)
+                            {opening ? "লোড হচ্ছে…" : "+ নতুন রোল কল (New session)"}
                         </button>
                     </div>
 
@@ -217,7 +238,7 @@ export default function AttendancePage() {
                                     key={s.id}
                                     session={s}
                                     index={i + 1}
-                                    onOpen={() => setEditor(s)}
+                                    onOpen={() => openEditor(s)}
                                     onDelete={canDelete ? () => remove(s) : undefined}
                                 />
                             ))}
