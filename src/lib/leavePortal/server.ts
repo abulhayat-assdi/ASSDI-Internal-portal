@@ -32,6 +32,8 @@ export async function isLeavePortalActiveImpl(courseId: string): Promise<boolean
  * Approved-but-not-yet-exited students are NOT included (they are still on
  * campus) — see computePresence.
  */
+const OVERDUE_LOOKBACK_MS = 3 * 86400_000;
+
 export async function presenceAtImpl(courseId: string, batchId: string, at: Date): Promise<Map<string, LeavePortalPresence>> {
     if (!(await leavePortalActive(courseId))) return new Map();
     const linked = await linkedStudentsOfBatch(courseId, batchId);
@@ -44,7 +46,8 @@ export async function presenceAtImpl(courseId: string, batchId: string, at: Date
             ['select', LEAVE_COLUMNS],
             ['status', `in.(${GRANTED_STATUSES.join(',')})`],
             ['start_at', `lte.${iso}`],
-            ['end_at', `gte.${iso}`],
+            // Leaves that ended up to 3 days ago too: someone still outside after their leave is LATE.
+            ['end_at', `gte.${new Date(at.getTime() - OVERDUE_LOOKBACK_MS).toISOString()}`],
         ]);
         if (leaves.length === 0) return new Map<string, LeavePortalPresence>();
         // An EXIT is only possible inside a leave window (or up to `exit_early_minutes`, default 15, before

@@ -19,16 +19,52 @@ type Leave = {
     endTime?: string;
     official?: boolean;
     outside?: boolean;
+    overdue?: boolean;
 };
 
-/** Badges + times for rows that come from the Leave Portal. */
+/** "15:21" → "3:21 PM" */
+function ampm(hhmm?: string) {
+    if (!hhmm) return "";
+    const [h, m] = hhmm.split(":").map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** Batch + roll, then the student's leave history in plain words. */
+function StudentMeta({ l }: { l: Leave }) {
+    return (
+        <div className="mt-1.5 space-y-1.5">
+            <div className="flex flex-wrap gap-1.5 text-xs">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{l.studentBatchName}</span>
+                <span className="rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">Roll {l.studentRoll}</span>
+            </div>
+            <div
+                className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-xs text-violet-800"
+                title={`এ পর্যন্ত মোট ${l.totalLeaves} বার ছুটি নিয়েছে, সব মিলিয়ে ${l.totalLeaveDays} দিন (অনুমোদিত ছুটি)`}
+            >
+                মোট ছুটি: <b>{l.totalLeaves} বার</b> · <b>{l.totalLeaveDays} দিন</b>
+            </div>
+        </div>
+    );
+}
+
+/** Leave time as a badge (AM/PM) and where the student is now. */
 function PortalInfo({ l }: { l: Leave }) {
     if (l.source !== "leave_portal") return null;
     return (
-        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs">
-            {l.startTime && l.endTime && <span className="text-slate-500">{l.startTime} – {l.endTime}</span>}
-            {l.official && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100">Official / Field</span>}
-            {l.outside && <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-100">Outside now</span>}
+        <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs">
+            {l.startTime && l.endTime && (
+                <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                    🕒 {ampm(l.startTime)} – {ampm(l.endTime)}
+                </span>
+            )}
+            {l.official && <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">Official / Field</span>}
+            {l.overdue ? (
+                <span className="px-2 py-0.5 rounded-md bg-red-600 font-semibold text-white">Outside · Late (সময় শেষ)</span>
+            ) : (
+                l.outside && <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-medium">Outside now</span>
+            )}
         </div>
     );
 }
@@ -119,8 +155,6 @@ export default function LeaveStatusPage() {
     const rangeLabel = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
 
     return (
-        <div className="space-y-5">
-            {source === "leave_portal" && <LiveGateDisplay />}
         <div className="max-w-6xl mx-auto space-y-5">
             <div>
                 <h1 className="text-2xl font-bold text-slate-900">Who&apos;s on Leave</h1>
@@ -237,12 +271,7 @@ export default function LeaveStatusPage() {
                                         <tr key={l.id} className="align-top">
                                             <td className="px-4 py-3">
                                                 <div className="font-medium text-slate-900">{l.studentName}</div>
-                                                <div className="text-xs text-slate-500">
-                                                    {l.studentBatchName} · Roll {l.studentRoll}
-                                                </div>
-                                                <div className="text-xs text-slate-400">
-                                                    Total: {l.totalLeaves} leave{l.totalLeaves === 1 ? "" : "s"} · {l.totalLeaveDays} day(s)
-                                                </div>
+                                                <StudentMeta l={l} />
                                             </td>
                                             <td className="px-4 py-3 whitespace-nowrap">
                                                 {l.studentPhone ? (
@@ -254,8 +283,10 @@ export default function LeaveStatusPage() {
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 whitespace-nowrap">
-                                                {fmt(l.startDate)} – {fmt(l.endDate)}
-                                                <div className="text-xs text-slate-500">{dayCount(l.startDate, l.endDate)} day(s)</div>
+                                                <div className="font-medium text-slate-800">
+                                                    {l.startDate === l.endDate ? fmt(l.startDate) : `${fmt(l.startDate)} – ${fmt(l.endDate)}`}
+                                                </div>
+                                                <div className="text-xs text-slate-500">{dayCount(l.startDate, l.endDate)} দিনের ছুটি</div>
                                                 <PortalInfo l={l} />
                                             </td>
                                             <td className="px-4 py-3 text-slate-700 max-w-md whitespace-pre-wrap break-words">{l.reason}</td>
@@ -270,12 +301,7 @@ export default function LeaveStatusPage() {
                             {visible.map((l) => (
                                 <li key={l.id} className="p-4 space-y-1.5 text-sm">
                                     <div className="font-medium text-slate-900">{l.studentName}</div>
-                                    <div className="text-xs text-slate-500">
-                                        {l.studentBatchName} · Roll {l.studentRoll}
-                                    </div>
-                                    <div className="text-xs text-slate-400">
-                                        Total: {l.totalLeaves} leave{l.totalLeaves === 1 ? "" : "s"} · {l.totalLeaveDays} day(s)
-                                    </div>
+                                    <StudentMeta l={l} />
                                     {l.studentPhone && (
                                         <a href={`tel:${l.studentPhone}`} className="block text-blue-600">
                                             {l.studentPhone}
@@ -293,41 +319,5 @@ export default function LeaveStatusPage() {
                 )}
             </div>
         </div>
-        </div>
-    );
-}
-
-/**
- * The leave portal's live gate display (who is outside right now, who came back
- * late, today's exits and approvals), signed in with the viewer's own staff
- * account. It is built for a wide screen, so it keeps a 16:9 shape.
- */
-function LiveGateDisplay() {
-    return (
-        <section className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h2 className="text-lg font-semibold text-slate-900">Live Gate &amp; Leave Status</h2>
-                    <p className="text-sm text-slate-500">এখন কে বাইরে, কে ছুটিতে, কে দেরিতে ফিরেছে — Leave Portal থেকে সরাসরি।</p>
-                </div>
-                <a
-                    href="/api/leave-portal/launch?as=staff&to=display"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
-                >
-                    Full screen ↗
-                </a>
-            </div>
-            {/* The display refuses narrow screens (< 1024px), so a small window scrolls sideways instead. */}
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <iframe
-                    src="/api/leave-portal/launch?embed=1&as=staff&to=display"
-                    title="Live Gate & Leave Status"
-                    referrerPolicy="no-referrer"
-                    className="block w-full min-w-[1024px] aspect-video bg-white"
-                />
-            </div>
-        </section>
     );
 }

@@ -9,7 +9,7 @@
  * work unchanged without it. Students are identified by batch_students.id.
  */
 
-export type LeavePortalPresence = 'EXCUSED' | 'FIELD';
+export type LeavePortalPresence = 'EXCUSED' | 'FIELD' | 'LATE';
 
 export interface FieldTrip {
     batchStudentId: string;
@@ -31,7 +31,8 @@ export async function isLeavePortalActive(courseId: string): Promise<boolean> {
 
 /**
  * Roll-call pre-fill: students of the batch who are away at `at` because of a
- * leave-portal leave. Official (bulk) leave → FIELD, personal leave → EXCUSED.
+ * leave-portal leave. Official (bulk) leave → FIELD, personal leave → EXCUSED,
+ * still outside after the leave ended (overdue) → LATE.
  */
 export async function presenceAt(courseId: string, batchId: string, at: Date): Promise<Map<string, LeavePortalPresence>> {
     const { presenceAtImpl } = await import('./server');

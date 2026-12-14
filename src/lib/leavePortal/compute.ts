@@ -112,7 +112,8 @@ export function pairScans(scans: LpScanRow[]): ScanPair[] {
     return out.sort((a, b) => a.exitAt.getTime() - b.exitAt.getTime());
 }
 
-export type Presence = 'EXCUSED' | 'FIELD';
+/** EXCUSED = out on personal leave, FIELD = out on official leave, LATE = still out after the leave ended. */
+export type Presence = 'EXCUSED' | 'FIELD' | 'LATE';
 
 /** Leave statuses that count as granted for presence (single-entry leaves become `completed` on return; a past leave may be `expired`). An EXIT is still required. */
 export const GRANTED_STATUSES = ['approved', 'completed', 'expired'];
@@ -153,6 +154,12 @@ export function computePresence(leaves: LpLeaveRow[], scans: LpScanRow[], at: Da
         if (!s || s.action !== 'EXIT') continue;
         const leave = (s.leave_id && leaveById.get(s.leave_id)) || list[0];
         out.set(studentId, leave.official ? 'FIELD' : 'EXCUSED');
+    }
+    // Still outside after the leave they went out on has ended (did not come back in time) → LATE.
+    for (const [studentId, s] of last) {
+        if (out.has(studentId) || s.action !== 'EXIT' || !s.leave_id) continue;
+        const leave = leaveById.get(s.leave_id);
+        if (leave && GRANTED_STATUSES.includes(leave.status) && ts(leave.end_at) < t) out.set(studentId, 'LATE');
     }
     return out;
 }

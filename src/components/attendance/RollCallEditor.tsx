@@ -231,7 +231,11 @@ export default function RollCallEditor({
                                             <span
                                                 className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_STYLE[awayStatus].pill}`}
                                             >
-                                                {awayStatus === "FIELD" ? "Field work" : "Approved leave"}
+                                                {awayStatus === "FIELD"
+                                                    ? "Field work"
+                                                    : awayStatus === "LATE"
+                                                      ? "Leave over · not back"
+                                                      : "On leave (outside)"}
                                             </span>
                                         )}
                                     </div>

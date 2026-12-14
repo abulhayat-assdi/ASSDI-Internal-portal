@@ -28,8 +28,10 @@ export interface PortalLeaveStatusRow {
     endTime: string;
     official: boolean;
     status: string;
-    /** last gate scan is an EXIT */
+    /** last gate scan is an EXIT made on this leave */
     outside: boolean;
+    /** outside and this leave's end time has passed (late return) */
+    overdue: boolean;
 }
 
 const SHOWN_STATUSES = ['approved', 'completed'];
@@ -78,13 +80,15 @@ export async function leavePortalLeaveStatus(courseId: string, batchNames: strin
         return { leaves, history, lastScan: scans };
     }, 30_000);
 
-    const outside = new Set<string>();
+    // Newest scan per student; an EXIT means outside, on the leave it names.
+    const lastExit = new Map<string, LpScanRow>();
     const seen = new Set<string>();
     for (const s of lastScan) {
         if (seen.has(s.student_id)) continue;
         seen.add(s.student_id);
-        if (s.action === 'EXIT') outside.add(s.student_id);
+        if (s.action === 'EXIT') lastExit.set(s.student_id, s);
     }
+    const now = Date.now();
     const totals = new Map<string, { count: number; days: number }>();
     for (const h of history) {
         const t = totals.get(h.student_id) ?? { count: 0, days: 0 };
@@ -98,6 +102,9 @@ export async function leavePortalLeaveStatus(courseId: string, batchNames: strin
         const s = byLp.get(l.student_id);
         if (!s) continue;
         const t = totals.get(l.student_id);
+        const exit = lastExit.get(l.student_id);
+        // A student with two leaves is outside on the one the exit was made for.
+        const outside = Boolean(exit && (!exit.leave_id || exit.leave_id === l.id));
         rows.push({
             id: l.id,
             studentName: s.name,
@@ -114,7 +121,8 @@ export async function leavePortalLeaveStatus(courseId: string, batchNames: strin
             endTime: dhakaTime(l.end_at),
             official: Boolean(l.official),
             status: l.status,
-            outside: outside.has(l.student_id),
+            outside,
+            overdue: outside && new Date(l.end_at).getTime() < now,
         });
     }
     rows.sort(
