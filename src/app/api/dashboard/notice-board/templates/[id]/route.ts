@@ -17,7 +17,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         const body = parseBody(templatePatchSchema, await readJson(req));
         const template = await inCourse(user.courseId, async (tx) => {
             const existing = await tx.batchTimelineTemplate.findFirst({ where: { id, courseId: user.courseId } });
-            if (!existing) throw notFound("টেমপ্লেটটি পাওয়া যায়নি।");
+            if (!existing) throw notFound("Template not found.");
             const steps = body.steps ? await validateSteps(tx, user.courseId, body.steps) : undefined;
             return tx.batchTimelineTemplate.update({
                 where: { id },
@@ -36,7 +36,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
         const { id } = await params;
         await inCourse(user.courseId, async (tx) => {
             const { count } = await tx.batchTimelineTemplate.deleteMany({ where: { id, courseId: user.courseId } });
-            if (count === 0) throw notFound("টেমপ্লেটটি পাওয়া যায়নি।");
+            if (count === 0) throw notFound("Template not found.");
         });
         return NextResponse.json({ ok: true });
     } catch (error) {

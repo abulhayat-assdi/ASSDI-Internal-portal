@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
         const user = await requireBoardSession(req, "manage");
         const form = await req.formData().catch(() => null);
         const file = form?.get("file");
-        if (!(file instanceof File)) throw badRequest("কোনো ফাইল পাওয়া যায়নি।");
+        if (!(file instanceof File)) throw badRequest("No file was received.");
         const attachment = await saveAttachmentFile(user.courseId, file);
         return NextResponse.json({ attachment }, { status: 201 });
     } catch (error) {

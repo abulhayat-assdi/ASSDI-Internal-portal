@@ -15,7 +15,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const body = parseBody(categoryPatchSchema, await readJson(req));
         const category = await inCourse(user.courseId, async (tx) => {
             const existing = await tx.noticeCategory.findFirst({ where: { id, courseId: user.courseId } });
-            if (!existing) throw notFound("ক্যাটাগরি পাওয়া যায়নি।");
+            if (!existing) throw notFound("Category not found.");
             return tx.noticeCategory.update({
                 where: { id },
                 data: {

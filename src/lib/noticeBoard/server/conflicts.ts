@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { withCourseContext } from "@/lib/db";
 import { leavePortalActive, USABLE_STATUSES } from "@/lib/leavePortal/accounts";
 import { selectIn } from "@/lib/leavePortal/client";
-import { bnDate, bnRange, DAY_MS, type TimeRange } from "../time";
+import { DAY_MS, enDate, enRange, type TimeRange } from "../time";
 import type { ConflictDTO } from "../types";
 import { rangeBounds } from "./timeInput";
 
@@ -40,7 +40,7 @@ export async function overlapConflicts(
         .map((r) => ({
             kind: "overlap" as const,
             eventId: r.id,
-            message: `একই সময়ে আরেকটি প্রোগ্রাম আছে: "${r.title}" (${bnRange(r)})`,
+            message: `Another program is at the same time: "${r.title}" (${enRange(r)})`,
         }));
 }
 
@@ -106,11 +106,11 @@ export async function leaveConflicts(courseId: string, range: TimeRange, userIds
             seen.add(userId);
             const from = new Date(l.start_at);
             const to = new Date(new Date(l.end_at).getTime() - 1);
-            const days = bnDate(from) === bnDate(to) ? bnDate(from) : `${bnDate(from)} – ${bnDate(to)}`;
+            const days = enDate(from) === enDate(to) ? enDate(from) : `${enDate(from)} – ${enDate(to)}`;
             out.push({
                 kind: "leave",
                 userId,
-                message: `${nameOf.get(userId) ?? "একজন স্টাফ"} এই সময়ে ছুটিতে আছেন (${days})`,
+                message: `${nameOf.get(userId) ?? "A staff member"} is on leave at this time (${days})`,
             });
         }
         return out;

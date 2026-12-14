@@ -6,7 +6,8 @@ import toast from "react-hot-toast";
 import { CalendarRange, LayoutTemplate, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { noticeBoardApi, type NoticeBoardMeta } from "@/components/noticeBoard/api";
-import { addDaysToKey, dhakaDateKey, toBnDigits } from "@/lib/noticeBoard/time";
+import { kindConfig, type KindConfig } from "@/lib/noticeBoard/kinds";
+import { addDaysToKey, dhakaDateKey } from "@/lib/noticeBoard/time";
 import type { ApplyTemplateInput, TimelineTemplateDTO } from "@/lib/noticeBoard/types";
 import { EmailRecipientsSection } from "./RecipientPicker";
 import { isDateKey } from "./recurrence";
@@ -28,6 +29,8 @@ interface StepRow {
     endTime: string;
 }
 
+type StepInput = NonNullable<ApplyTemplateInput["steps"][number]>;
+
 /** Lay the steps out back-to-back from `from`, each lasting its durationDays. */
 function chainRows(t: TimelineTemplateDTO, from: string, prev?: StepRow[]): StepRow[] {
     let cursor = from;
@@ -44,6 +47,55 @@ function chainRows(t: TimelineTemplateDTO, from: string, prev?: StepRow[]): Step
         if (!row.skip) cursor = addDaysToKey(cursor, days);
         return row;
     });
+}
+
+/** Does this step show an end date? Applications and holidays always; sessions only when they last several days. */
+function hasEndDate(cfg: KindConfig, days: number) {
+    return cfg.timing === "window" || cfg.timing === "dateRange" || (cfg.timing === "session" && days > 1);
+}
+
+/** Validation message for a step row, or "". */
+function rowError(r: StepRow, cfg: KindConfig, days: number): string {
+    if (!r.title.trim()) return "Enter a title.";
+    if (!isDateKey(r.startDate)) return cfg.timing === "window" ? "Enter the opening date." : "Enter the date.";
+    const withEnd = hasEndDate(cfg, days);
+    if (cfg.timing === "window" && !isDateKey(r.endDate)) return "Enter the closing date.";
+    if (withEnd && r.endDate) {
+        if (!isDateKey(r.endDate)) return "Enter a valid end date.";
+        if (r.endDate < r.startDate) return cfg.timing === "window" ? "Closing date can't be before the opening date." : "End date can't be before the start date.";
+    }
+    if (cfg.timing === "session") {
+        const endDate = withEnd && r.endDate ? r.endDate : r.startDate;
+        if (r.endTime && !r.startTime) return "Enter a start time when you give an end time.";
+        if (r.startTime && !r.endTime && endDate !== r.startDate) return "Enter an end time for a step over several days.";
+        if (r.startTime && r.endTime && endDate === r.startDate && r.endTime <= r.startTime) return "End time must be after the start time.";
+    }
+    if (cfg.timing === "window" && r.endDate === r.startDate && r.startTime && r.endTime && r.endTime <= r.startTime)
+        return "Closing time must be after the opening time.";
+    return "";
+}
+
+/** Row → apply input, shaped by the step's kind. */
+function rowToStep(r: StepRow, cfg: KindConfig, days: number): Omit<StepInput, "title"> {
+    // Sent as typed (even when it equals the start date), so the server doesn't stretch it to the step's duration.
+    const endDate = hasEndDate(cfg, days) && r.endDate ? r.endDate : null;
+    switch (cfg.timing) {
+        case "window": {
+            const timed = !!(r.startTime || r.endTime);
+            return {
+                startDate: r.startDate,
+                endDate,
+                startTime: timed ? r.startTime || "00:00" : null,
+                endTime: timed ? r.endTime || "23:59" : null,
+            };
+        }
+        case "dateRange":
+            return { startDate: r.startDate, endDate, startTime: null, endTime: null };
+        case "date":
+            return { startDate: r.startDate, endDate: null, startTime: r.startTime || null, endTime: null };
+        case "session":
+            return { startDate: r.startDate, endDate, startTime: r.startTime || null, endTime: r.startTime && r.endTime ? r.endTime : null };
+    }
 }
 
 export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplateModalProps) {
@@ -110,23 +162,26 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
     };
 
     const previewBatch =
-        batchIds.length === 0 ? "{batch}" : batchById.get(batchIds[0])?.name + (batchIds.length > 1 ? ` (+${toBnDigits(batchIds.length - 1)})` : "");
+        batchIds.length === 0 ? "{batch}" : batchById.get(batchIds[0])?.name + (batchIds.length > 1 ? ` (+${batchIds.length - 1})` : "");
     const activeSteps = rows.filter((r) => !r.skip).length;
     const total = activeSteps * batchIds.length;
+
+    const stepInfo = (i: number) => {
+        const step = template?.steps[i];
+        const cat = step ? catById.get(step.categoryId) : undefined;
+        return { step, cat, cfg: kindConfig(cat?.kind), days: Math.max(1, step?.durationDays || 1) };
+    };
 
     const submit = async () => {
         if (!template) return;
         const e: Record<string, string> = {};
-        if (batchIds.length === 0) e.batches = "অন্তত একটি ব্যাচ বাছাই করুন।";
-        if (activeSteps === 0) e.steps = "অন্তত একটি ধাপ রাখুন।";
+        if (batchIds.length === 0) e.batches = "Choose at least one batch.";
+        if (activeSteps === 0) e.steps = "Keep at least one step.";
         rows.forEach((r, i) => {
             if (r.skip) return;
-            if (!r.title.trim()) e[`row${i}`] = "শিরোনাম দিন।";
-            else if (!isDateKey(r.startDate)) e[`row${i}`] = "শুরুর তারিখ দিন।";
-            else if (r.endDate && (!isDateKey(r.endDate) || r.endDate < r.startDate)) e[`row${i}`] = "শেষের তারিখ শুরুর তারিখের আগে হতে পারে না।";
-            else if (r.endTime && !r.startTime) e[`row${i}`] = "শেষের সময় দিলে শুরুর সময়ও দিন।";
-            else if (r.startTime && r.endTime && (r.endDate || r.startDate) === r.startDate && r.endTime <= r.startTime)
-                e[`row${i}`] = "শেষের সময় শুরুর সময়ের পরে হতে হবে।";
+            const { cfg, days } = stepInfo(i);
+            const msg = rowError(r, cfg, days);
+            if (msg) e[`row${i}`] = msg;
         });
         if (Object.values(e).some(Boolean)) {
             setErrors(e);
@@ -135,24 +190,21 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
         }
         const input: ApplyTemplateInput = {
             batchIds,
-            steps: rows.map((r, i) =>
-                r.skip
-                    ? null
-                    : {
-                          startDate: r.startDate,
-                          endDate: r.endDate && r.endDate !== r.startDate ? r.endDate : null,
-                          startTime: r.startTime || null,
-                          endTime: r.startTime && r.endTime ? r.endTime : null,
-                          ...(r.title.trim() !== template.steps[i]?.title ? { title: r.title.trim() } : {}),
-                      }
-            ),
+            steps: rows.map((r, i) => {
+                if (r.skip) return null;
+                const { cfg, days } = stepInfo(i);
+                return {
+                    ...rowToStep(r, cfg, days),
+                    ...(r.title.trim() !== template.steps[i]?.title ? { title: r.title.trim() } : {}),
+                };
+            }),
             emailEnabled,
             recipientIds: emailEnabled ? recipientIds : [],
         };
         setSaving(true);
         try {
             const { events } = await noticeBoardApi.applyTemplate(template.id, input);
-            toast.success(`মোট ${toBnDigits(events.length)}টি প্রোগ্রাম তৈরি হয়েছে`);
+            toast.success(`${events.length} program${events.length === 1 ? "" : "s"} created`);
             onDone(events.length);
         } catch (err) {
             toast.error(errMsg(err));
@@ -163,19 +215,25 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
 
     const footer = (
         <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:justify-end">
-            {template && total > 0 && <span className="text-sm text-slate-500 sm:mr-auto text-center">মোট {toBnDigits(total)}টি প্রোগ্রাম তৈরি হবে</span>}
+            {template && total > 0 && (
+                <span className="text-sm text-slate-500 sm:mr-auto text-center">
+                    Creates {total} program{total === 1 ? "" : "s"}
+                </span>
+            )}
             <button type="button" className={btnSecondary} onClick={onClose} disabled={saving}>
-                বাতিল
+                Cancel
             </button>
             <button type="button" className={btnPrimary} onClick={submit} disabled={saving || !template}>
                 {saving && <Spinner />}
-                টাইমলাইন তৈরি করুন
+                Create timeline
             </button>
         </div>
     );
 
+    const small = "block text-[11px] text-slate-500 mb-0.5";
+
     return (
-        <EditorModal open={open} onClose={saving ? () => undefined : onClose} title="ব্যাচ টাইমলাইন টেমপ্লেট প্রয়োগ" footer={footer} size="xl">
+        <EditorModal open={open} onClose={saving ? () => undefined : onClose} title="Add batch timeline" footer={footer} size="xl">
             {loadError ? (
                 <div className="py-10 text-center text-sm text-red-600">{loadError}</div>
             ) : !templates ? (
@@ -185,15 +243,15 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
             ) : templates.length === 0 ? (
                 <div className="py-10 text-center space-y-3">
                     <LayoutTemplate className="w-10 h-10 mx-auto text-slate-300" />
-                    <p className="text-sm text-slate-600">এখনো কোনো টেমপ্লেট নেই।</p>
+                    <p className="text-sm text-slate-600">No templates yet.</p>
                     <Link href="/dashboard/notice-board/manage?tab=templates" className={btnPrimary}>
-                        টেমপ্লেট তৈরি করুন
+                        Create a template
                     </Link>
                 </div>
             ) : (
                 <div className="space-y-5">
                     <div>
-                        <label className={labelCls}>টেমপ্লেট</label>
+                        <label className={labelCls}>Template</label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {templates.map((t) => (
                                 <button
@@ -207,7 +265,7 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                 >
                                     <span className="block font-medium text-slate-800">{t.name}</span>
                                     <span className="block text-xs text-slate-500 mt-0.5 truncate">
-                                        {toBnDigits(t.steps.length)}টি ধাপ · {t.steps.map((s) => s.title.replace(/\{batch\}\s*[—-]?\s*/g, "")).join(" → ")}
+                                        {t.steps.length} step{t.steps.length === 1 ? "" : "s"} · {t.steps.map((s) => s.title.replace(/\{batch\}\s*[—-]?\s*/g, "")).join(" → ")}
                                     </span>
                                 </button>
                             ))}
@@ -218,7 +276,7 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                         <>
                             <div>
                                 <label className={labelCls}>
-                                    ব্যাচ <span className="text-red-500">*</span>
+                                    Batch <span className="text-red-500">*</span>
                                 </label>
                                 <ChipMultiSelect
                                     options={batchOptions}
@@ -227,16 +285,16 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                         setBatchIds(v);
                                         setErrors((e) => ({ ...e, batches: "" }));
                                     }}
-                                    placeholder="ব্যাচ বাছাই করুন"
+                                    placeholder="Choose batches"
                                 />
                                 {errors.batches && <p className="mt-1 text-xs text-red-600">{errors.batches}</p>}
-                                {batchIds.length > 1 && <p className="mt-1 text-xs text-slate-500">প্রতিটি ব্যাচের জন্য আলাদা করে একই তারিখে প্রোগ্রাম তৈরি হবে।</p>}
+                                {batchIds.length > 1 && <p className="mt-1 text-xs text-slate-500">Each batch gets its own copy of the steps, on the same dates.</p>}
                             </div>
 
                             <div>
                                 <div className="flex items-center justify-between mb-2 gap-2">
                                     <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700">
-                                        <CalendarRange className="w-4 h-4 text-slate-500" /> ধাপসমূহ
+                                        <CalendarRange className="w-4 h-4 text-slate-500" /> Steps
                                     </span>
                                     <button
                                         type="button"
@@ -245,17 +303,42 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                             if (isDateKey(first)) setRows(chainRows(template, first, rows));
                                         }}
                                         className="inline-flex items-center gap-1 text-xs text-brand-700 font-medium hover:underline"
-                                        title="প্রথম ধাপের তারিখ থেকে বাকিগুলো পরপর সাজান"
+                                        title="Lay out the remaining steps one after another from the first step's date"
                                     >
-                                        <Wand2 className="w-3.5 h-3.5" /> প্রথম ধাপ থেকে পরপর সাজান
+                                        <Wand2 className="w-3.5 h-3.5" /> Chain from the first step
                                     </button>
                                 </div>
                                 {errors.steps && <p className="mb-2 text-xs text-red-600">{errors.steps}</p>}
                                 <div className="space-y-2">
                                     {rows.map((r, i) => {
-                                        const step = template.steps[i];
-                                        const cat = catById.get(step.categoryId);
-                                        const days = Math.max(1, step.durationDays || 1);
+                                        const { cat, cfg, days } = stepInfo(i);
+                                        const withEnd = hasEndDate(cfg, days);
+                                        const isWindow = cfg.timing === "window";
+                                        const startLabel = isWindow ? "Opens" : cfg.timing === "dateRange" ? "From" : withEnd ? "Start date" : "Date";
+                                        const endLabel = isWindow ? "Closes" : cfg.timing === "dateRange" ? "To" : "End date";
+                                        const dateField = (key: "startDate" | "endDate", label: string) => (
+                                            <div>
+                                                <span className={small}>{label}</span>
+                                                <input
+                                                    type="date"
+                                                    className={inputCls}
+                                                    value={r[key]}
+                                                    min={key === "endDate" ? r.startDate || undefined : undefined}
+                                                    onChange={(e) => {
+                                                        const v = e.target.value;
+                                                        if (key === "startDate") updateRow(i, { startDate: v, ...(isDateKey(v) && withEnd ? { endDate: addDaysToKey(v, days - 1) } : {}) });
+                                                        else updateRow(i, { endDate: v });
+                                                    }}
+                                                    aria-label={label}
+                                                />
+                                            </div>
+                                        );
+                                        const timeField = (key: "startTime" | "endTime", label: string) => (
+                                            <div>
+                                                <span className={small}>{label}</span>
+                                                <input type="time" className={inputCls} value={r[key]} onChange={(e) => updateRow(i, { [key]: e.target.value })} aria-label={label} />
+                                            </div>
+                                        );
                                         return (
                                             <div key={i} className={cn("rounded-xl border p-3", r.skip ? "border-slate-200 bg-slate-50 opacity-60" : "border-slate-200")}>
                                                 <div className="flex items-start gap-3">
@@ -264,7 +347,7 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                                         style={{ backgroundColor: cat?.color ?? "#64748b" }}
                                                         title={cat?.name}
                                                     >
-                                                        {cat?.icon || toBnDigits(i + 1)}
+                                                        {cat?.icon || i + 1}
                                                     </span>
                                                     <div className="flex-1 min-w-0 space-y-2">
                                                         <div className="flex items-center gap-2">
@@ -273,51 +356,45 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                                                 value={r.title}
                                                                 disabled={r.skip}
                                                                 onChange={(e) => updateRow(i, { title: e.target.value })}
-                                                                aria-label="শিরোনাম"
+                                                                aria-label="Title"
                                                             />
                                                             <label className="shrink-0 inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
                                                                 <input type="checkbox" className="w-4 h-4 accent-slate-600" checked={r.skip} onChange={(e) => updateRow(i, { skip: e.target.checked })} />
-                                                                বাদ দিন
+                                                                Skip
                                                             </label>
                                                         </div>
                                                         {!r.skip && (
                                                             <>
                                                                 <p className="text-xs text-slate-500 truncate">
-                                                                    প্রিভিউ: <span className="text-slate-700">{r.title.replace(/\{batch\}/g, previewBatch)}</span>
-                                                                    {cat && <> · {cat.name}</>} · {toBnDigits(days)} দিন
+                                                                    Preview: <span className="text-slate-700">{r.title.replace(/\{batch\}/g, previewBatch)}</span>
+                                                                    {cat && <> · {cat.name}</>} · {cfg.label}
+                                                                    {withEnd && <> · {days} day{days === 1 ? "" : "s"}</>}
                                                                 </p>
-                                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                                                    <div>
-                                                                        <span className="block text-[11px] text-slate-500 mb-0.5">শুরুর তারিখ</span>
-                                                                        <input
-                                                                            type="date"
-                                                                            className={inputCls}
-                                                                            value={r.startDate}
-                                                                            onChange={(e) => {
-                                                                                const v = e.target.value;
-                                                                                updateRow(i, { startDate: v, ...(isDateKey(v) ? { endDate: addDaysToKey(v, days - 1) } : {}) });
-                                                                            }}
-                                                                        />
+                                                                {isWindow ? (
+                                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                                        {dateField("startDate", "Opens")}
+                                                                        {timeField("startTime", "Open time (optional)")}
+                                                                        {dateField("endDate", "Closes")}
+                                                                        {timeField("endTime", "Close time (optional)")}
                                                                     </div>
-                                                                    <div>
-                                                                        <span className="block text-[11px] text-slate-500 mb-0.5">শেষের তারিখ</span>
-                                                                        <input
-                                                                            type="date"
-                                                                            className={inputCls}
-                                                                            value={r.endDate}
-                                                                            min={r.startDate || undefined}
-                                                                            onChange={(e) => updateRow(i, { endDate: e.target.value })}
-                                                                        />
+                                                                ) : cfg.timing === "dateRange" ? (
+                                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                                        {dateField("startDate", startLabel)}
+                                                                        {dateField("endDate", endLabel)}
                                                                     </div>
-                                                                    <div>
-                                                                        <span className="block text-[11px] text-slate-500 mb-0.5">শুরুর সময় (ঐচ্ছিক)</span>
-                                                                        <input type="time" className={inputCls} value={r.startTime} onChange={(e) => updateRow(i, { startTime: e.target.value })} />
+                                                                ) : cfg.timing === "date" ? (
+                                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                                        {dateField("startDate", startLabel)}
+                                                                        {timeField("startTime", "Time (optional)")}
                                                                     </div>
-                                                                    <div>
-                                                                        <span className="block text-[11px] text-slate-500 mb-0.5">শেষের সময় (ঐচ্ছিক)</span>
-                                                                        <input type="time" className={inputCls} value={r.endTime} onChange={(e) => updateRow(i, { endTime: e.target.value })} />
+                                                                ) : (
+                                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                                        {dateField("startDate", startLabel)}
+                                                                        {withEnd ? dateField("endDate", endLabel) : <div className="hidden sm:block" />}
+                                                                        {timeField("startTime", "Start time (optional)")}
+                                                                        {timeField("endTime", "End time (optional)")}
                                                                     </div>
-                                                                </div>
+                                                                )}
                                                             </>
                                                         )}
                                                         {errors[`row${i}`] && <p className="text-xs text-red-600">{errors[`row${i}`]}</p>}
@@ -339,8 +416,8 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
                                     setRecipientsTouched(true);
                                     setRecipientIds(ids);
                                 }}
-                                label="এই টাইমলাইনের প্রোগ্রামগুলোর জন্য ইমেইল ও রিমাইন্ডার চালু রাখুন"
-                                hint="সব প্রোগ্রামের তালিকাসহ একটি সারাংশ মেইল যাবে। প্রতিটির শুরুর ১ ঘণ্টা আগে রিমাইন্ডার যাবে (সময় দেওয়া থাকলে), সময় বদলালে সাথে সাথে মেইল যাবে।"
+                                label="Email the team about these programs"
+                                hint="One summary email lists every program. Each one also gets a reminder 1 hour before it starts (when it has a time), and an email right away if its time changes."
                             />
                         </>
                     )}

@@ -4,23 +4,22 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { NoticeEventDTO } from "@/lib/noticeBoard/types";
 import {
-    PRIORITY_META, addDaysToKey, bn, bnDate, bnDateTime, rangeText, startKeyOf, weekStartKey,
+    PRIORITY_META, addDaysToKey, enDate, enDateTime, keyDate, kindOf, rangeText, startKeyOf, weekStartKey,
 } from "./utils";
 
 export type PrintGrouping = "week" | "month";
 
-const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
-const keyDate = (key: string) => new Date(`${key}T00:00:00+06:00`);
+const EN_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 function groupFor(e: NoticeEventDTO, by: PrintGrouping): { key: string; label: string } {
     const k = startKeyOf(e);
     if (by === "month") {
         const [y, m] = k.split("-").map(Number);
-        return { key: k.slice(0, 7), label: `${BN_MONTHS[m - 1]} ${bn(y)}` };
+        return { key: k.slice(0, 7), label: `${EN_MONTHS[m - 1]} ${y}` };
     }
     const ws = weekStartKey(k);
     const we = addDaysToKey(ws, 6);
-    return { key: ws, label: `সপ্তাহ: ${bnDate(keyDate(ws))} – ${bnDate(keyDate(we), true)}` };
+    return { key: ws, label: `Week: ${enDate(keyDate(ws))} – ${enDate(keyDate(we), true)}` };
 }
 
 /**
@@ -68,36 +67,37 @@ export default function PrintView({
                     .nb-print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 }
             `}</style>
-            <h1 className="no-gradient" style={{ fontSize: 18, fontWeight: 700 }}>📋 নোটিশ বোর্ড — প্রোগ্রাম সূচি</h1>
+            <h1 className="no-gradient" style={{ fontSize: 18, fontWeight: 700 }}>Notice Board — Program schedule</h1>
             {courseTitle && <p style={{ marginTop: 2 }}>{courseTitle}</p>}
             <p style={{ marginTop: 2, color: "#475569" }}>
-                {filterSummary} · মোট {bn(events.length)}টি · প্রিন্ট: {bnDateTime(new Date().toISOString())}
+                {filterSummary} · {events.length} program{events.length === 1 ? "" : "s"} · Printed {enDateTime(new Date().toISOString())}
             </p>
-            {groups.length === 0 && <p style={{ marginTop: 16 }}>কোনো প্রোগ্রাম নেই।</p>}
+            {groups.length === 0 && <p style={{ marginTop: 16 }}>No programs.</p>}
             {groups.map((g) => (
                 <div key={g.key} className="nb-group">
                     <h2 className="no-gradient" style={{ fontSize: 13, fontWeight: 700, margin: "0 0 4px" }}>{g.label}</h2>
                     <table>
                         <thead>
                             <tr>
-                                <th style={{ width: "24%" }}>সময়</th>
-                                <th>প্রোগ্রাম</th>
-                                <th style={{ width: "14%" }}>ক্যাটাগরি</th>
-                                <th style={{ width: "16%" }}>ব্যাচ</th>
-                                <th style={{ width: "16%" }}>স্থান / দায়িত্ব</th>
+                                <th style={{ width: "24%" }}>When</th>
+                                <th>Program</th>
+                                <th style={{ width: "14%" }}>Category</th>
+                                <th style={{ width: "16%" }}>Batches</th>
+                                <th style={{ width: "16%" }}>Where / Responsible</th>
                             </tr>
                         </thead>
                         <tbody>
                             {g.items.map((e) => {
                                 const prio = PRIORITY_META[e.priority];
+                                const cfg = kindOf(e);
                                 return (
                                     <tr key={e.id}>
                                         <td>{rangeText(e)}</td>
                                         <td>
                                             <span style={{ fontWeight: 600, textDecoration: e.status === "cancelled" ? "line-through" : undefined }}>{e.title}</span>
                                             {prio && <span> [{prio.label}]</span>}
-                                            {e.status === "completed" && <span> ✅ সম্পন্ন</span>}
-                                            {e.status === "cancelled" && <span> ❌ বাতিল{e.cancelReason ? ` — ${e.cancelReason}` : ""}</span>}
+                                            {e.status === "completed" && <span> — Completed</span>}
+                                            {e.status === "cancelled" && <span> — Cancelled{e.cancelReason ? ` (${e.cancelReason})` : ""}</span>}
                                         </td>
                                         <td>
                                             <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: e.category.color, marginRight: 4 }} />
@@ -105,8 +105,8 @@ export default function PrintView({
                                         </td>
                                         <td>{e.batches.map((b) => b.name).join(", ") || "—"}</td>
                                         <td>
-                                            {e.location || (e.onlineLink ? "অনলাইন" : "")}
-                                            {e.assignees.length > 0 && <div>👤 {e.assignees.map((a) => a.displayName).join(", ")}</div>}
+                                            {(cfg.location && e.location) || (cfg.link && e.onlineLink ? "Online" : "")}
+                                            {cfg.responsible && e.assignees.length > 0 && <div>{e.assignees.map((a) => a.displayName).join(", ")}</div>}
                                         </td>
                                     </tr>
                                 );

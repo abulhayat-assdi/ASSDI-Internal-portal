@@ -24,7 +24,7 @@ export interface ListParams {
 export function parseScope(raw: string | null | undefined): NoticeScope {
     if (!raw) return "all";
     if (raw === "upcoming" || raw === "ongoing" || raw === "finished" || raw === "all") return raw;
-    throw badRequest("scope সঠিক নয়।");
+    throw badRequest("Invalid scope.");
 }
 
 export async function listEvents(tx: Tx, courseId: string, userId: string, p: ListParams, now = new Date()): Promise<NoticeEventDTO[]> {
@@ -35,14 +35,14 @@ export async function listEvents(tx: Tx, courseId: string, userId: string, p: Li
     let windowStart: Date | null = null;
     let windowEnd: Date | null = null;
     if (p.from) {
-        if (!isValidDateKey(p.from)) throw badRequest("from তারিখ সঠিক নয়।");
+        if (!isValidDateKey(p.from)) throw badRequest("Invalid \"from\" date.");
         windowStart = fromDhaka(p.from);
     }
     if (p.to) {
-        if (!isValidDateKey(p.to)) throw badRequest("to তারিখ সঠিক নয়।");
+        if (!isValidDateKey(p.to)) throw badRequest("Invalid \"to\" date.");
         windowEnd = new Date(fromDhaka(p.to).getTime() + DAY_MS);
     }
-    if (windowStart && windowEnd && windowEnd <= windowStart) throw badRequest("from তারিখ to তারিখের পরে হতে পারে না।");
+    if (windowStart && windowEnd && windowEnd <= windowStart) throw badRequest("The \"from\" date can't be after the \"to\" date.");
     if (windowEnd) and.push({ startAt: { lt: windowEnd } });
     if (windowStart) {
         // Coarse: anything that could still be running at windowStart (all-day / open end add ≤ 1 day).

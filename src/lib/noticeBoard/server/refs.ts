@@ -22,7 +22,7 @@ export async function loadStaff(tx: Prisma.TransactionClient, courseId: string, 
         select: { id: true, displayName: true },
     });
     for (const r of rows) out.set(r.id, r.displayName);
-    if (out.size !== unique.length) throw badRequest("নির্বাচিত একজন বা একাধিক স্টাফ এই কোর্সের সক্রিয় শিক্ষক/অ্যাডমিন নন।");
+    if (out.size !== unique.length) throw badRequest("One or more selected staff are not active teachers or admins of this course.");
     return out;
 }
 
@@ -50,7 +50,7 @@ export async function loadBatches(tx: Prisma.TransactionClient, courseId: string
     if (!unique.length) return out;
     const rows = await tx.batch.findMany({ where: { courseId, id: { in: unique } }, select: { id: true, name: true } });
     for (const r of rows) out.set(r.id, r.name);
-    if (out.size !== unique.length) throw badRequest("নির্বাচিত একটি ব্যাচ এই কোর্সে পাওয়া যায়নি।");
+    if (out.size !== unique.length) throw badRequest("A selected batch was not found in this course.");
     return out;
 }
 
@@ -62,7 +62,7 @@ export async function loadCategory(
     { allowArchived = false } = {},
 ): Promise<NoticeCategory> {
     const category = await tx.noticeCategory.findFirst({ where: { id: categoryId, courseId } });
-    if (!category) throw badRequest("ক্যাটাগরি পাওয়া যায়নি।");
-    if (category.archived && !allowArchived) throw conflict("এই ক্যাটাগরিটি আর্কাইভ করা হয়েছে, অন্য একটি বেছে নিন।");
+    if (!category) throw badRequest("Category not found.");
+    if (category.archived && !allowArchived) throw conflict("This category is archived. Choose another one.");
     return category;
 }

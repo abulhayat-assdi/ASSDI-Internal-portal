@@ -18,11 +18,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         const row = await inCourse(user.courseId, (tx) =>
             tx.noticeEventAttachment.findFirst({ where: { id, courseId: user.courseId }, select: { fileName: true, storedPath: true } }),
         );
-        if (!row) throw notFound("ফাইলটি পাওয়া যায়নি।");
+        if (!row) throw notFound("File not found.");
         const normalized = normalizeStoredPath(row.storedPath);
-        if (!normalized || !normalized.startsWith(storagePrefix(user.courseId))) throw notFound("ফাইলটি পাওয়া যায়নি।");
+        if (!normalized || !normalized.startsWith(storagePrefix(user.courseId))) throw notFound("File not found.");
         const resolved = await resolveStoredFile(normalized);
-        if (!resolved) throw notFound("ফাইলটি সার্ভারে পাওয়া যায়নি।");
+        if (!resolved) throw notFound("File not found on the server.");
 
         const ext = (normalized.match(/\.[^./]+$/)?.[0] ?? "").toLowerCase();
         const type = ALLOWED_ATTACHMENT_TYPES[ext] ?? "application/octet-stream";

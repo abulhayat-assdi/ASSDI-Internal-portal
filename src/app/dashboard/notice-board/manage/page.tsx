@@ -11,10 +11,10 @@ import {
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { noticeBoardApi } from "@/components/noticeBoard/api";
-import { toBnDigits } from "@/lib/noticeBoard/time";
+import { KIND_CONFIG, NOTICE_KINDS, kindConfig, type NoticeKind } from "@/lib/noticeBoard/kinds";
 import type { NoticeCategoryDTO, TemplateStep, TimelineTemplateDTO } from "@/lib/noticeBoard/types";
 import {
-    EditorModal, Spinner, Switch, btnPrimary, btnSecondary, errMsg, inputCls, inputClsFixed, labelCls,
+    EditorModal, Spinner, btnPrimary, btnSecondary, errMsg, inputCls, inputClsFixed, labelCls,
 } from "@/components/noticeBoard/editors/shared";
 
 type Tab = "categories" | "templates";
@@ -52,16 +52,16 @@ function ManageInner() {
         <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
             <div className="flex flex-col gap-2">
                 <Link href="/dashboard/notice-board" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-brand-700 w-fit">
-                    <ArrowLeft className="w-4 h-4" /> নোটিশ বোর্ডে ফিরে যান
+                    <ArrowLeft className="w-4 h-4" /> Back to the notice board
                 </Link>
-                <h1 className="text-xl sm:text-2xl font-bold text-slate-800">নোটিশ বোর্ড ব্যবস্থাপনা</h1>
-                <p className="text-sm text-slate-500">প্রোগ্রামের ক্যাটাগরি ও ব্যাচ টাইমলাইন টেমপ্লেট এখান থেকে সাজান।</p>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-800">Manage notice board</h1>
+                <p className="text-sm text-slate-500">Set up program categories and batch timeline templates.</p>
             </div>
 
             <div className="flex gap-1 border-b border-slate-200">
                 {([
-                    ["categories", "ক্যাটাগরি", Tags],
-                    ["templates", "ব্যাচ টাইমলাইন টেমপ্লেট", LayoutTemplate],
+                    ["categories", "Categories", Tags],
+                    ["templates", "Batch timeline templates", LayoutTemplate],
                 ] as const).map(([key, label, Icon]) => (
                     <button
                         key={key}
@@ -83,7 +83,7 @@ function ManageInner() {
                 </div>
             ) : !canManage ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center text-sm text-amber-800">
-                    এই পেজ ব্যবহারের অনুমতি আপনার নেই। (Notice Board (Edit) অনুমতি প্রয়োজন)
+                    You don't have permission to use this page. (Needs the Notice Board (Edit) permission.)
                 </div>
             ) : tab === "categories" ? (
                 <CategoriesTab />
@@ -148,10 +148,10 @@ function CategoriesTab() {
     const toggleArchive = async (c: NoticeCategoryDTO) => {
         if (!c.archived) {
             const ok = await confirm({
-                title: "ক্যাটাগরি আর্কাইভ",
-                message: `"${c.name}" আর্কাইভ করলে নতুন প্রোগ্রামে এটি বাছাই করা যাবে না। আগের প্রোগ্রামগুলো ঠিক থাকবে। চালিয়ে যাবেন?`,
-                confirmText: "আর্কাইভ করুন",
-                cancelText: "না",
+                title: "Archive category",
+                message: `"${c.name}" won't be available for new programs. Existing programs stay as they are. Continue?`,
+                confirmText: "Archive",
+                cancelText: "No",
                 variant: "warning",
             });
             if (!ok) return;
@@ -160,7 +160,7 @@ function CategoriesTab() {
         try {
             const { category } = await noticeBoardApi.updateCategory(c.id, { archived: !c.archived });
             setList((l) => l?.map((x) => (x.id === c.id ? category : x)) ?? l);
-            toast.success(category.archived ? "আর্কাইভ করা হয়েছে" : "আবার চালু করা হয়েছে");
+            toast.success(category.archived ? "Category archived" : "Category restored");
         } catch (e) {
             toast.error(errMsg(e));
         } finally {
@@ -179,14 +179,14 @@ function CategoriesTab() {
     return (
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-                <p className="text-sm text-slate-500">টেনে এনে বা তীর চিহ্ন দিয়ে ক্রম বদলান — বোর্ডের ফিল্টার ও ফর্মে এই ক্রমেই দেখাবে।</p>
+                <p className="text-sm text-slate-500">Drag or use the arrows to reorder — the board filters and the form follow this order.</p>
                 <button type="button" className={btnPrimary} onClick={() => setEditing("new")}>
-                    <Plus className="w-4 h-4" /> <span className="hidden sm:inline">নতুন ক্যাটাগরি</span>
+                    <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New category</span>
                 </button>
             </div>
 
             {list.length === 0 ? (
-                <p className="py-10 text-center text-sm text-slate-400">কোনো ক্যাটাগরি নেই।</p>
+                <p className="py-10 text-center text-sm text-slate-400">No categories yet.</p>
             ) : (
                 <DragDropContext onDragEnd={onDragEnd}>
                     <Droppable droppableId="categories">
@@ -200,7 +200,7 @@ function CategoriesTab() {
                                                 {...drag.draggableProps}
                                                 className={cn("flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 bg-white", snap.isDragging && "shadow-lg rounded-lg", c.archived && "bg-slate-50")}
                                             >
-                                                <span {...drag.dragHandleProps} className="p-1 text-slate-300 hover:text-slate-500 cursor-grab" aria-label="টেনে সরান">
+                                                <span {...drag.dragHandleProps} className="p-1 text-slate-300 hover:text-slate-500 cursor-grab" aria-label="Drag to reorder">
                                                     <GripVertical className="w-4 h-4" />
                                                 </span>
                                                 <span
@@ -212,23 +212,23 @@ function CategoriesTab() {
                                                 <div className="flex-1 min-w-0">
                                                     <p className={cn("font-medium truncate", c.archived ? "text-slate-400 line-through" : "text-slate-800")}>{c.name}</p>
                                                     <div className="flex flex-wrap gap-1 mt-0.5">
-                                                        {c.isMeeting && <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">মিটিং</span>}
-                                                        {c.isSystem && <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">ডিফল্ট</span>}
-                                                        {c.archived && <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">আর্কাইভড</span>}
+                                                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-brand-50 text-brand-700">{kindConfig(c.kind).label}</span>
+                                                        {c.isSystem && <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">Default</span>}
+                                                        {c.archived && <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">Archived</span>}
                                                     </div>
                                                 </div>
                                                 <div className="hidden sm:flex items-center">
-                                                    <IconBtn title="উপরে" onClick={() => move(i, i - 1)} disabled={i === 0}>
+                                                    <IconBtn title="Move up" onClick={() => move(i, i - 1)} disabled={i === 0}>
                                                         <ArrowUp className="w-4 h-4" />
                                                     </IconBtn>
-                                                    <IconBtn title="নিচে" onClick={() => move(i, i + 1)} disabled={i === list.length - 1}>
+                                                    <IconBtn title="Move down" onClick={() => move(i, i + 1)} disabled={i === list.length - 1}>
                                                         <ArrowDown className="w-4 h-4" />
                                                     </IconBtn>
                                                 </div>
-                                                <IconBtn title="সম্পাদনা" onClick={() => setEditing(c)}>
+                                                <IconBtn title="Edit" onClick={() => setEditing(c)}>
                                                     <Pencil className="w-4 h-4" />
                                                 </IconBtn>
-                                                <IconBtn title={c.archived ? "আবার চালু করুন" : "আর্কাইভ করুন"} onClick={() => toggleArchive(c)} disabled={busyId === c.id}>
+                                                <IconBtn title={c.archived ? "Restore" : "Archive"} onClick={() => toggleArchive(c)} disabled={busyId === c.id}>
                                                     {busyId === c.id ? <Spinner className="w-4 h-4" /> : c.archived ? <ArchiveRestore className="w-4 h-4 text-brand-600" /> : <Archive className="w-4 h-4 text-amber-600" />}
                                                 </IconBtn>
                                             </li>
@@ -241,7 +241,7 @@ function CategoriesTab() {
                     </Droppable>
                 </DragDropContext>
             )}
-            <p className="text-xs text-slate-400">ক্যাটাগরি মুছে ফেলা যায় না, শুধু আর্কাইভ করা যায় — যাতে পুরোনো প্রোগ্রামের ইতিহাস ঠিক থাকে।</p>
+            <p className="text-xs text-slate-400">Categories can't be deleted, only archived — so older programs keep their history.</p>
 
             <CategoryFormModal
                 open={editing !== null}
@@ -288,7 +288,7 @@ function CategoryFormModal({
     const [name, setName] = useState("");
     const [color, setColor] = useState(PALETTE[0]);
     const [icon, setIcon] = useState("");
-    const [isMeeting, setIsMeeting] = useState(false);
+    const [kind, setKind] = useState<NoticeKind>("event");
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
 
@@ -297,20 +297,20 @@ function CategoryFormModal({
         setName(category?.name ?? "");
         setColor(category?.color ?? PALETTE[Math.floor(Math.random() * PALETTE.length)]);
         setIcon(category?.icon ?? "");
-        setIsMeeting(category?.isMeeting ?? false);
+        setKind(category?.kind ?? "event");
         setError("");
     }, [open, category]);
 
     const submit = async () => {
         const n = name.trim();
-        if (!n) return setError("নাম দিন।");
-        if (n.length > 60) return setError("নাম ৬০ অক্ষরের মধ্যে রাখুন।");
-        if (!/^#[0-9a-fA-F]{6}$/.test(color)) return setError("সঠিক রং বাছাই করুন।");
+        if (!n) return setError("Enter a name.");
+        if (n.length > 60) return setError("Keep the name under 60 characters.");
+        if (!/^#[0-9a-fA-F]{6}$/.test(color)) return setError("Pick a valid colour.");
         setSaving(true);
         try {
-            const input = { name: n, color, icon: icon.trim(), isMeeting };
+            const input = { name: n, color, icon: icon.trim(), kind };
             const { category: saved } = category ? await noticeBoardApi.updateCategory(category.id, input) : await noticeBoardApi.createCategory(input);
-            toast.success(category ? "ক্যাটাগরি আপডেট হয়েছে" : "ক্যাটাগরি তৈরি হয়েছে");
+            toast.success(category ? "Category updated" : "Category created");
             onSaved(saved);
         } catch (e) {
             toast.error(errMsg(e));
@@ -323,30 +323,30 @@ function CategoryFormModal({
         <EditorModal
             open={open}
             onClose={onClose}
-            title={category ? "ক্যাটাগরি সম্পাদনা" : "নতুন ক্যাটাগরি"}
+            title={category ? "Edit category" : "New category"}
             size="md"
             footer={
                 <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                     <button type="button" className={btnSecondary} onClick={onClose} disabled={saving}>
-                        বাতিল
+                        Cancel
                     </button>
                     <button type="button" className={btnPrimary} onClick={submit} disabled={saving}>
-                        {saving && <Spinner />} সংরক্ষণ করুন
+                        {saving && <Spinner />} Save
                     </button>
                 </div>
             }
         >
             <div className="space-y-4">
                 <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-                    <span className="text-xs text-slate-500">প্রিভিউ:</span>
+                    <span className="text-xs text-slate-500">Preview:</span>
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm text-white" style={{ backgroundColor: color }}>
                         {icon && <span>{icon}</span>}
-                        {name.trim() || "ক্যাটাগরির নাম"}
+                        {name.trim() || "Category name"}
                     </span>
                 </div>
                 <div>
                     <label className={labelCls}>
-                        নাম <span className="text-red-500">*</span>
+                        Name <span className="text-red-500">*</span>
                     </label>
                     <input
                         autoFocus
@@ -357,11 +357,11 @@ function CategoryFormModal({
                             setName(e.target.value);
                             setError("");
                         }}
-                        placeholder="যেমন: ওয়ার্কশপ"
+                        placeholder="e.g. Workshop"
                     />
                 </div>
                 <div>
-                    <label className={labelCls}>রং</label>
+                    <label className={labelCls}>Colour</label>
                     <div className="flex flex-wrap items-center gap-2">
                         {PALETTE.map((c) => (
                             <button
@@ -375,12 +375,12 @@ function CategoryFormModal({
                         ))}
                         <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 ml-1 cursor-pointer">
                             <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-10 rounded border border-slate-300 cursor-pointer" />
-                            নিজস্ব
+                            Custom
                         </label>
                     </div>
                 </div>
                 <div>
-                    <label className={labelCls}>আইকন (ইমোজি)</label>
+                    <label className={labelCls}>Icon (emoji)</label>
                     <div className="flex items-center gap-2">
                         <input className={cn(inputClsFixed, "w-24 text-center text-lg")} value={icon} maxLength={8} onChange={(e) => setIcon(e.target.value)} placeholder="📌" />
                         <div className="flex flex-wrap gap-1">
@@ -397,9 +397,19 @@ function CategoryFormModal({
                         </div>
                     </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 p-3">
-                    <Switch checked={isMeeting} onChange={setIsMeeting} label={<span className="font-medium">মিটিং ধরনের</span>} />
-                    <p className="mt-1.5 text-xs text-slate-500">চালু থাকলে এই ক্যাটাগরির প্রোগ্রামে &quot;সম্পন্ন&quot;, &quot;বাতিল&quot; ও মিটিং মিনিটস (আলোচনা, সিদ্ধান্ত, করণীয়) ব্যবহার করা যাবে।</p>
+                <div>
+                    <label className={labelCls} htmlFor="nb-kind">
+                        Form type
+                    </label>
+                    <select id="nb-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as NoticeKind)}>
+                        {NOTICE_KINDS.map((k) => (
+                            <option key={k} value={k}>
+                                {KIND_CONFIG[k].label}
+                            </option>
+                        ))}
+                    </select>
+                    <p className="mt-1.5 text-xs text-slate-500">{KIND_CONFIG[kind].hint}</p>
+                    <p className="mt-0.5 text-xs text-slate-400">Decides which fields a program of this category has.</p>
                 </div>
                 {error && <p className="text-sm text-red-600">{error}</p>}
             </div>
@@ -411,12 +421,12 @@ function CategoryFormModal({
 // Templates
 // ═══════════════════════════════════════════════════════════════════
 
-const DEFAULT_STEPS: { title: string; category: string; days: number }[] = [
-    { title: "{batch} — আবেদন", category: "আবেদন", days: 15 },
-    { title: "{batch} — অনলাইন পরীক্ষা", category: "অনলাইন পরীক্ষা", days: 1 },
-    { title: "{batch} — ভাইভা", category: "ভাইভা", days: 1 },
-    { title: "{batch} — ফলাফল প্রকাশ", category: "ফলাফল প্রকাশ", days: 1 },
-    { title: "{batch} — ওরিয়েন্টেশন / ক্লাস শুরু", category: "ওরিয়েন্টেশন / ক্লাস শুরু", days: 1 },
+const DEFAULT_STEPS: { title: string; category: string; kind: NoticeKind; days: number }[] = [
+    { title: "{batch} — Application", category: "Application", kind: "application", days: 15 },
+    { title: "{batch} — Online Exam", category: "Online Exam", kind: "exam", days: 1 },
+    { title: "{batch} — Viva", category: "Viva", kind: "event", days: 1 },
+    { title: "{batch} — Result", category: "Result", kind: "result", days: 1 },
+    { title: "{batch} — Orientation / Class Start", category: "Orientation / Class Start", kind: "event", days: 1 },
 ];
 
 function TemplatesTab() {
@@ -442,20 +452,22 @@ function TemplatesTab() {
 
     const createDefault = async () => {
         const active = categories.filter((c) => !c.archived);
-        const fallback = active.find((c) => !c.isMeeting) ?? active[0];
+        const fallback = active.find((c) => c.kind !== "meeting") ?? active[0];
         if (!fallback) {
-            toast.error("আগে অন্তত একটি ক্যাটাগরি চালু রাখুন।");
+            toast.error("Keep at least one active category first.");
             return;
         }
-        const pick = (name: string) => active.find((c) => c.name === name) ?? active.find((c) => c.name.includes(name.split(" ")[0])) ?? fallback;
+        const lower = (v: string) => v.trim().toLowerCase();
+        const pick = (name: string, kind: NoticeKind) =>
+            active.find((c) => lower(c.name) === lower(name)) ?? active.find((c) => c.kind === kind) ?? fallback;
         setCreatingDefault(true);
         try {
             const { template } = await noticeBoardApi.createTemplate({
-                name: "ডিফল্ট ব্যাচ টাইমলাইন",
-                steps: DEFAULT_STEPS.map((s) => ({ title: s.title, categoryId: pick(s.category).id, durationDays: s.days, startTime: null, endTime: null })),
+                name: "Default batch timeline",
+                steps: DEFAULT_STEPS.map((s) => ({ title: s.title, categoryId: pick(s.category, s.kind).id, durationDays: s.days, startTime: null, endTime: null })),
             });
             setTemplates((t) => [...(t ?? []), template]);
-            toast.success("ডিফল্ট টেমপ্লেট তৈরি হয়েছে");
+            toast.success("Default template created");
         } catch (e) {
             toast.error(errMsg(e));
         } finally {
@@ -465,17 +477,17 @@ function TemplatesTab() {
 
     const remove = async (t: TimelineTemplateDTO) => {
         const ok = await confirm({
-            title: "টেমপ্লেট মুছবেন?",
-            message: `"${t.name}" মুছে ফেলা হবে। এই টেমপ্লেট থেকে আগে তৈরি প্রোগ্রামগুলো বোর্ডে থেকে যাবে।`,
-            confirmText: "মুছে ফেলুন",
-            cancelText: "না",
+            title: "Delete template?",
+            message: `"${t.name}" will be deleted. Programs already created from it stay on the board.`,
+            confirmText: "Delete",
+            cancelText: "No",
             variant: "danger",
         });
         if (!ok) return;
         try {
             await noticeBoardApi.deleteTemplate(t.id);
             setTemplates((l) => l?.filter((x) => x.id !== t.id) ?? l);
-            toast.success("টেমপ্লেট মুছে ফেলা হয়েছে");
+            toast.success("Template deleted");
         } catch (e) {
             toast.error(errMsg(e));
         }
@@ -492,19 +504,19 @@ function TemplatesTab() {
     return (
         <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-                <p className="text-sm text-slate-500">নতুন ব্যাচের আবেদন থেকে ক্লাস শুরু পর্যন্ত ধাপগুলো একবারে বোর্ডে বসাতে টেমপ্লেট ব্যবহার করুন।</p>
+                <p className="text-sm text-slate-500">Use a template to put every step of a new batch — from application to class start — on the board at once.</p>
                 <button type="button" className={btnPrimary} onClick={() => setEditing("new")}>
-                    <Plus className="w-4 h-4" /> <span className="hidden sm:inline">নতুন টেমপ্লেট</span>
+                    <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New template</span>
                 </button>
             </div>
 
             {templates.length === 0 ? (
                 <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 px-4 text-center space-y-3">
                     <LayoutTemplate className="w-10 h-10 mx-auto text-slate-300" />
-                    <p className="text-sm text-slate-600">এই কোর্সে এখনো কোনো টেমপ্লেট নেই।</p>
-                    <p className="text-xs text-slate-400">আবেদন (১৫ দিন) → অনলাইন পরীক্ষা → ভাইভা → ফলাফল প্রকাশ → ওরিয়েন্টেশন / ক্লাস শুরু</p>
+                    <p className="text-sm text-slate-600">No templates for this course yet.</p>
+                    <p className="text-xs text-slate-400">Application (15 days) → Online Exam → Viva → Result → Orientation / Class Start</p>
                     <button type="button" className={btnPrimary} onClick={createDefault} disabled={creatingDefault}>
-                        {creatingDefault ? <Spinner /> : <Sparkles className="w-4 h-4" />} ডিফল্ট টেমপ্লেট তৈরি করুন
+                        {creatingDefault ? <Spinner /> : <Sparkles className="w-4 h-4" />} Create default template
                     </button>
                 </div>
             ) : (
@@ -515,14 +527,14 @@ function TemplatesTab() {
                                 <div className="min-w-0">
                                     <h3 className="font-semibold text-slate-800 truncate">{t.name}</h3>
                                     <p className="text-xs text-slate-500">
-                                        {toBnDigits(t.steps.length)}টি ধাপ · মোট {toBnDigits(t.steps.reduce((s, x) => s + Math.max(1, x.durationDays), 0))} দিন
+                                        {t.steps.length} step{t.steps.length === 1 ? "" : "s"} · {t.steps.reduce((s, x) => s + Math.max(1, x.durationDays), 0)} days in total
                                     </p>
                                 </div>
                                 <div className="flex shrink-0">
-                                    <IconBtn title="সম্পাদনা" onClick={() => setEditing(t)}>
+                                    <IconBtn title="Edit" onClick={() => setEditing(t)}>
                                         <Pencil className="w-4 h-4" />
                                     </IconBtn>
-                                    <IconBtn title="মুছে ফেলুন" onClick={() => remove(t)}>
+                                    <IconBtn title="Delete" onClick={() => remove(t)}>
                                         <Trash2 className="w-4 h-4 text-red-500" />
                                     </IconBtn>
                                 </div>
@@ -534,7 +546,7 @@ function TemplatesTab() {
                                         <li key={i} className="flex items-center gap-2 text-sm">
                                             <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: c?.color ?? "#94a3b8" }} />
                                             <span className="flex-1 min-w-0 truncate text-slate-700">{s.title}</span>
-                                            <span className="text-xs text-slate-400 shrink-0">{toBnDigits(Math.max(1, s.durationDays))} দিন</span>
+                                            <span className="text-xs text-slate-400 shrink-0">{Math.max(1, s.durationDays)} day{Math.max(1, s.durationDays) === 1 ? "" : "s"}</span>
                                         </li>
                                     );
                                 })}
@@ -585,7 +597,7 @@ function TemplateFormModal({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const activeCats = categories.filter((c) => !c.archived);
-    const defaultCat = activeCats.find((c) => !c.isMeeting)?.id ?? activeCats[0]?.id ?? "";
+    const defaultCat = activeCats.find((c) => c.kind !== "meeting")?.id ?? activeCats[0]?.id ?? "";
 
     useEffect(() => {
         if (!open) return;
@@ -615,14 +627,14 @@ function TemplateFormModal({
 
     const submit = async () => {
         const e: Record<string, string> = {};
-        if (!name.trim()) e.name = "টেমপ্লেটের নাম দিন।";
-        if (steps.length === 0) e.steps = "অন্তত একটি ধাপ যোগ করুন।";
+        if (!name.trim()) e.name = "Enter a template name.";
+        if (steps.length === 0) e.steps = "Add at least one step.";
         for (const s of steps) {
-            if (!s.title.trim()) e[s.key] = "ধাপের শিরোনাম দিন।";
-            else if (!s.categoryId) e[s.key] = "ক্যাটাগরি বাছাই করুন।";
-            else if (!Number.isInteger(s.durationDays) || s.durationDays < 1 || s.durationDays > 365) e[s.key] = "সময়কাল ১ থেকে ৩৬৫ দিনের মধ্যে দিন।";
-            else if (s.endTime && !s.startTime) e[s.key] = "শেষের সময় দিলে শুরুর সময়ও দিন।";
-            else if (s.durationDays === 1 && s.startTime && s.endTime && s.endTime <= s.startTime) e[s.key] = "শেষের সময় শুরুর সময়ের পরে হতে হবে।";
+            if (!s.title.trim()) e[s.key] = "Enter a step title.";
+            else if (!s.categoryId) e[s.key] = "Choose a category.";
+            else if (!Number.isInteger(s.durationDays) || s.durationDays < 1 || s.durationDays > 365) e[s.key] = "Duration must be 1 to 365 days.";
+            else if (s.endTime && !s.startTime) e[s.key] = "Enter a start time when you give an end time.";
+            else if (s.durationDays === 1 && s.startTime && s.endTime && s.endTime <= s.startTime) e[s.key] = "End time must be after the start time.";
         }
         if (Object.values(e).some(Boolean)) {
             setErrors(e);
@@ -642,7 +654,7 @@ function TemplateFormModal({
         setSaving(true);
         try {
             const { template: saved } = template ? await noticeBoardApi.updateTemplate(template.id, input) : await noticeBoardApi.createTemplate(input);
-            toast.success(template ? "টেমপ্লেট আপডেট হয়েছে" : "টেমপ্লেট তৈরি হয়েছে");
+            toast.success(template ? "Template updated" : "Template created");
             onSaved(saved);
         } catch (err) {
             toast.error(errMsg(err));
@@ -655,15 +667,15 @@ function TemplateFormModal({
         <EditorModal
             open={open}
             onClose={onClose}
-            title={template ? "টেমপ্লেট সম্পাদনা" : "নতুন টেমপ্লেট"}
+            title={template ? "Edit template" : "New template"}
             size="xl"
             footer={
                 <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                     <button type="button" className={btnSecondary} onClick={onClose} disabled={saving}>
-                        বাতিল
+                        Cancel
                     </button>
                     <button type="button" className={btnPrimary} onClick={submit} disabled={saving}>
-                        {saving && <Spinner />} সংরক্ষণ করুন
+                        {saving && <Spinner />} Save
                     </button>
                 </div>
             }
@@ -671,7 +683,7 @@ function TemplateFormModal({
             <div className="space-y-4">
                 <div>
                     <label className={labelCls}>
-                        টেমপ্লেটের নাম <span className="text-red-500">*</span>
+                        Template name <span className="text-red-500">*</span>
                     </label>
                     <input
                         autoFocus
@@ -682,13 +694,13 @@ function TemplateFormModal({
                             setName(e.target.value);
                             setErrors((er) => ({ ...er, name: "" }));
                         }}
-                        placeholder="যেমন: নতুন ব্যাচ ভর্তি"
+                        placeholder="e.g. New batch admission"
                     />
                     {errors.name && <p className="mt-1 text-xs text-red-600">{errors.name}</p>}
                 </div>
 
                 <div className="rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-900">
-                    শিরোনামে <code className="px-1 rounded bg-white border border-sky-200">{"{batch}"}</code> লিখলে প্রয়োগের সময় সেখানে ব্যাচের নাম বসবে। যেমন &quot;{"{batch}"} — ভাইভা&quot; → &quot;ব্যাচ ১২ — ভাইভা&quot;।
+                    Write <code className="px-1 rounded bg-white border border-sky-200">{"{batch}"}</code> in a title and it is replaced with the batch name when applied, e.g. &quot;{"{batch}"} — Viva&quot; → &quot;Batch 12 — Viva&quot;.
                 </div>
 
                 <div className="space-y-2">
@@ -697,34 +709,34 @@ function TemplateFormModal({
                         <div key={s.key} className={cn("rounded-xl border p-3", errors[s.key] ? "border-red-300" : "border-slate-200")}>
                             <div className="flex items-start gap-2">
                                 <div className="flex flex-col items-center shrink-0">
-                                    <span className="h-7 w-7 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center">{toBnDigits(i + 1)}</span>
-                                    <IconBtn title="উপরে" onClick={() => move(i, i - 1)} disabled={i === 0}>
+                                    <span className="h-7 w-7 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center">{i + 1}</span>
+                                    <IconBtn title="Move up" onClick={() => move(i, i - 1)} disabled={i === 0}>
                                         <ArrowUp className="w-3.5 h-3.5" />
                                     </IconBtn>
-                                    <IconBtn title="নিচে" onClick={() => move(i, i + 1)} disabled={i === steps.length - 1}>
+                                    <IconBtn title="Move down" onClick={() => move(i, i + 1)} disabled={i === steps.length - 1}>
                                         <ArrowDown className="w-3.5 h-3.5" />
                                     </IconBtn>
                                 </div>
                                 <div className="flex-1 min-w-0 space-y-2">
-                                    <input className={inputCls} value={s.title} onChange={(e) => update(s.key, { title: e.target.value })} placeholder="{batch} — ধাপের নাম" aria-label="ধাপের শিরোনাম" />
+                                    <input className={inputCls} value={s.title} onChange={(e) => update(s.key, { title: e.target.value })} placeholder="{batch} — Step name" aria-label="Step title" />
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                         <div className="col-span-2 sm:col-span-1">
-                                            <span className="block text-[11px] text-slate-500 mb-0.5">ক্যাটাগরি</span>
+                                            <span className="block text-[11px] text-slate-500 mb-0.5">Category</span>
                                             <select className={inputCls} value={s.categoryId} onChange={(e) => update(s.key, { categoryId: e.target.value })}>
-                                                <option value="">— বাছাই করুন —</option>
+                                                <option value="">— Choose —</option>
                                                 {categories
                                                     .filter((c) => !c.archived || c.id === s.categoryId)
                                                     .map((c) => (
                                                         <option key={c.id} value={c.id}>
                                                             {c.icon ? `${c.icon} ` : ""}
                                                             {c.name}
-                                                            {c.archived ? " (আর্কাইভড)" : ""}
+                                                            {c.archived ? " (archived)" : ""}
                                                         </option>
                                                     ))}
                                             </select>
                                         </div>
                                         <div className="col-span-2 sm:col-span-1">
-                                            <span className="block text-[11px] text-slate-500 mb-0.5">সময়কাল (দিন)</span>
+                                            <span className="block text-[11px] text-slate-500 mb-0.5">Duration (days)</span>
                                             <input
                                                 type="number"
                                                 min={1}
@@ -735,17 +747,17 @@ function TemplateFormModal({
                                             />
                                         </div>
                                         <div>
-                                            <span className="block text-[11px] text-slate-500 mb-0.5">শুরুর সময় (ঐচ্ছিক)</span>
+                                            <span className="block text-[11px] text-slate-500 mb-0.5">Start time (optional)</span>
                                             <input type="time" className={inputCls} value={s.startTime} onChange={(e) => update(s.key, { startTime: e.target.value })} />
                                         </div>
                                         <div>
-                                            <span className="block text-[11px] text-slate-500 mb-0.5">শেষের সময় (ঐচ্ছিক)</span>
+                                            <span className="block text-[11px] text-slate-500 mb-0.5">End time (optional)</span>
                                             <input type="time" className={inputCls} value={s.endTime} onChange={(e) => update(s.key, { endTime: e.target.value })} />
                                         </div>
                                     </div>
                                     {errors[s.key] && <p className="text-xs text-red-600">{errors[s.key]}</p>}
                                 </div>
-                                <IconBtn title="ধাপ মুছুন" onClick={() => setSteps((l) => l.filter((x) => x.key !== s.key))}>
+                                <IconBtn title="Remove step" onClick={() => setSteps((l) => l.filter((x) => x.key !== s.key))}>
                                     <Trash2 className="w-4 h-4 text-red-500" />
                                 </IconBtn>
                             </div>
@@ -756,7 +768,7 @@ function TemplateFormModal({
                         onClick={() => setSteps((l) => [...l, toDraft({ title: "{batch} — ", categoryId: defaultCat, durationDays: 1 })])}
                         className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border-2 border-dashed border-slate-300 text-sm text-slate-600 hover:border-brand-400 hover:bg-brand-50/40"
                     >
-                        <Plus className="w-4 h-4" /> ধাপ যোগ করুন
+                        <Plus className="w-4 h-4" /> Add step
                     </button>
                 </div>
             </div>

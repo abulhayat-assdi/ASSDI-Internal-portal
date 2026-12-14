@@ -28,14 +28,14 @@ export interface TimeFields {
  *   open end (null), which is only allowed on the same day.
  */
 export function resolveTimeRange(f: TimeFields): TimeRange {
-    if (!isValidDateKey(f.startDate)) throw badRequest("শুরুর তারিখ সঠিক নয়।");
+    if (!isValidDateKey(f.startDate)) throw badRequest("Invalid start date.");
     const startYear = Number(f.startDate.slice(0, 4));
-    if (startYear < 2000 || startYear > 2100) throw badRequest("শুরুর তারিখ সঠিক নয়।");
+    if (startYear < 2000 || startYear > 2100) throw badRequest("Invalid start date.");
     const endDate = f.endDate || null;
-    if (endDate !== null && !isValidDateKey(endDate)) throw badRequest("শেষের তারিখ সঠিক নয়।");
-    if (endDate !== null && endDate < f.startDate) throw badRequest("শেষের তারিখ শুরুর তারিখের আগে হতে পারে না।");
+    if (endDate !== null && !isValidDateKey(endDate)) throw badRequest("Invalid end date.");
+    if (endDate !== null && endDate < f.startDate) throw badRequest("End date can't be before the start date.");
     if (endDate !== null && Math.round((Date.parse(endDate) - Date.parse(f.startDate)) / DAY_MS) > 366) {
-        throw badRequest("একটি প্রোগ্রাম সর্বোচ্চ ৩৬৬ দিনের হতে পারে।");
+        throw badRequest("A program can't be longer than 366 days.");
     }
 
     const startTime = f.startTime || null;
@@ -47,16 +47,16 @@ export function resolveTimeRange(f: TimeFields): TimeRange {
         };
     }
 
-    if (!isValidTime(startTime)) throw badRequest("শুরুর সময় সঠিক নয়।");
+    if (!isValidTime(startTime)) throw badRequest("Invalid start time.");
     const startAt = fromDhaka(f.startDate, startTime);
     const endTime = f.endTime || null;
     if (endTime === null) {
-        if (endDate && endDate > f.startDate) throw badRequest("একাধিক দিনের প্রোগ্রামে শেষের সময় দিন।");
+        if (endDate && endDate > f.startDate) throw badRequest("Set an end time for a program that runs over several days.");
         return { startAt, endAt: null, allDay: false };
     }
-    if (!isValidTime(endTime)) throw badRequest("শেষের সময় সঠিক নয়।");
+    if (!isValidTime(endTime)) throw badRequest("Invalid end time.");
     const endAt = fromDhaka(endDate ?? f.startDate, endTime);
-    if (endAt.getTime() < startAt.getTime()) throw badRequest("শেষের সময় শুরুর সময়ের আগে হতে পারে না।");
+    if (endAt.getTime() < startAt.getTime()) throw badRequest("End time can't be before the start time.");
     return { startAt, endAt: endAt.getTime() === startAt.getTime() ? null : endAt, allDay: false };
 }
 

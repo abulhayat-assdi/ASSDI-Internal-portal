@@ -12,7 +12,7 @@
  *            ("Adjust"; a time change bumps sequence, clears reminderSentAt, emails recipients if emailEnabled)
  *   DELETE /api/dashboard/notice-board/events/:id?series=this|following                                     [manage]
  *   POST   /api/dashboard/notice-board/events/:id/pin         body { pinned }                                [manage]
- *   POST   /api/dashboard/notice-board/events/:id/duplicate   → { event }  (copy, title + " (কপি)")          [manage]
+ *   POST   /api/dashboard/notice-board/events/:id/duplicate   → { event }  (copy, title + " (copy)")          [manage]
  *   POST   /api/dashboard/notice-board/events/:id/complete    body CompleteMeetingInput → { event }          [manage; meeting categories only]
  *   POST   /api/dashboard/notice-board/events/:id/cancel      body { reason } → { event }                    [manage; meeting categories only]
  *   POST   /api/dashboard/notice-board/events/:id/reopen      → { event }                                    [manage]
