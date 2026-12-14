@@ -47,6 +47,16 @@ export async function leaveDays(courseId: string, batchStudentIds: string[], fro
     return leaveDaysImpl(courseId, batchStudentIds, from, to).catch(() => new Map());
 }
 
+/**
+ * Same as leaveDays, but throws when the leave portal cannot be read, for
+ * callers that must not act on missing data (streak emails would otherwise
+ * count days of approved leave as absences).
+ */
+export async function leaveDaysOrThrow(courseId: string, batchStudentIds: string[], from: string, to: string): Promise<Map<string, Set<string>>> {
+    const { leaveDaysImpl } = await import('./server');
+    return leaveDaysImpl(courseId, batchStudentIds, from, to);
+}
+
 /** Field trips (Official leave exits) between two Dhaka dates, inclusive. */
 export async function fieldTrips(courseId: string, batchStudentIds: string[], from: string, to: string): Promise<FieldTrip[]> {
     const { fieldTripsImpl } = await import('./server');

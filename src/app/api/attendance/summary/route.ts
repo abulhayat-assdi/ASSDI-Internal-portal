@@ -10,6 +10,7 @@ import {
     ROLL_CALL_EXCLUDED_STATUSES,
     dhakaTime,
     isLowAttendance,
+    isValidDate,
     tally,
     today,
     type AttendanceTally,
@@ -80,6 +81,9 @@ export async function GET(req: NextRequest) {
     const batchName = searchParams.get("batchName");
     const from = searchParams.get("from");
     const to = searchParams.get("to");
+    if ((from && !isValidDate(from)) || (to && !isValidDate(to))) {
+        return NextResponse.json({ error: "from / to must be YYYY-MM-DD" }, { status: 400 });
+    }
     const includeArchived = searchParams.get("includeArchived") === "1";
     const detail = searchParams.get("detail") === "1";
     const thresholdRaw = Number(searchParams.get("threshold"));

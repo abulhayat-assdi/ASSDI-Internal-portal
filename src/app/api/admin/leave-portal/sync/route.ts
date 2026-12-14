@@ -18,8 +18,8 @@ const schema = z.object({ batchId: z.string().min(1), apply: z.boolean() });
  *     rows: [{ batchStudentId, roll, name, mobile, action, detail, status? }] }
  */
 export async function POST(req: NextRequest) {
-    const ctx = await leavePortalAdmin(req);
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const ctx = await leavePortalAdmin(req, { write: true });
+    if (!ctx) return NextResponse.json({ error: "Forbidden (or the leave portal is not switched on for this course)" }, { status: 403 });
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "batchId and apply are required" }, { status: 400 });
     const { batchId, apply } = parsed.data;

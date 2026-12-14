@@ -10,11 +10,23 @@ import { invalidate } from './cache';
 import { inList, select } from './client';
 import { isConfigured, leavePortalUrl } from './config';
 
-/** Admin (course) or the `admin_leave` permission, tied to a course. */
-export async function leavePortalAdmin(req: NextRequest): Promise<{ user: JWTPayload; courseId: string } | null> {
+/**
+ * Admin (course) or the `admin_leave` permission, tied to a course. With
+ * `write`, the course must also have the `leave_portal` feature switched on by
+ * the super admin: mapping, sync and retry create real accounts in the leave
+ * portal, so a course that has not been given the feature cannot do that.
+ */
+export async function leavePortalAdmin(
+    req: NextRequest,
+    opts: { write?: boolean } = {}
+): Promise<{ user: JWTPayload; courseId: string } | null> {
     const user = await getSessionUser(req);
     if (!user?.courseId) return null;
     if (!(isAdmin(user) || hasRequiredPermission(user, 'admin_leave'))) return null;
+    if (opts.write) {
+        const course = await getCourseById(user.courseId);
+        if (!course || !isFeatureEnabled(course.settings, LEAVE_PORTAL_FEATURE)) return null;
+    }
     return { user, courseId: user.courseId };
 }
 
@@ -153,6 +165,13 @@ export async function saveCourseMap(courseId: string, lpCourseId: number) {
     const courses = await listLpCourses();
     const lp = courses.find((c) => c.id === lpCourseId);
     if (!lp) throw new Error('That leave-portal course does not exist.');
+    // One of our courses per leave-portal course: otherwise another course's
+    // admin could map onto it and become Incharge of its students.
+    const taken = await withCourseContext({ courseId: null, isSuperAdmin: true }, (tx) =>
+        tx.leavePortalCourseMap.findFirst({ where: { lpCourseId, courseId: { not: courseId } }, select: { id: true } })
+    );
+    if (taken) throw new Error('That leave-portal course is already linked to another course here. Ask the super admin.');
+    const previous = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) => tx.leavePortalCourseMap.findFirst({ where: { courseId } }));
     const disabled = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
         await tx.leavePortalCourseMap.upsert({
             where: { courseId },
@@ -160,6 +179,11 @@ export async function saveCourseMap(courseId: string, lpCourseId: number) {
             update: { lpCourseId, lpCourseName: lp.name },
         });
         const r = await tx.leavePortalBatchMap.updateMany({ where: { courseId, lpCourseId: { not: lpCourseId }, enabled: true }, data: { enabled: false } });
+        // A different leave-portal course: staff links were made for the old one,
+        // so they are checked again on the next open.
+        if (previous && previous.lpCourseId !== lpCourseId) {
+            await tx.leavePortalAccount.deleteMany({ where: { courseId, kind: { in: ['teacher', 'incharge'] } } });
+        }
         return r.count;
     });
     invalidate(`presence:${courseId}:`);
@@ -196,6 +220,12 @@ export async function saveBatchMaps(courseId: string, input: BatchMapInput[]) {
                 continue;
             }
             const b = lpBatches.get(i.lpBatchId)!;
+            const before = await tx.leavePortalBatchMap.findFirst({ where: { courseId, batchId: i.batchId }, select: { lpBatchId: true } });
+            if (before && before.lpBatchId !== b.id) {
+                // Re-mapped to another leave-portal batch: students are checked again.
+                const studentIds = (await tx.batchStudent.findMany({ where: { courseId, batchId: i.batchId }, select: { id: true } })).map((s) => s.id);
+                await tx.leavePortalAccount.deleteMany({ where: { courseId, kind: 'student', batchStudentId: { in: studentIds } } });
+            }
             await tx.leavePortalBatchMap.upsert({
                 where: { batchId: i.batchId },
                 create: { courseId, batchId: i.batchId, lpCourseId: b.course_id, lpBatchId: b.id, lpBatchNumber: b.number, enabled: i.enabled ?? true },

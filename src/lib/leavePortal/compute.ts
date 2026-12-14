@@ -275,11 +275,14 @@ export interface LpProfileRow {
     batch_id: number | null;
     roll_number: string | null;
     removed_at?: string | null;
+    is_super_admin?: boolean | null;
 }
 
 export interface LinkTarget {
     kind: LpRole;
     name: string;
+    /** students: our roll number */
+    roll?: string;
     lpCourseId: number;
     /** students only */
     lpBatchId?: number;
@@ -299,15 +302,18 @@ export type LinkDecision =
     | { action: 'refuse'; error: string };
 
 /**
- * What to do when the mobile already has a leave-portal profile.
- *  - Never link across the student/staff line (SSO would hand over the wrong powers) → refuse.
- *  - Student in another batch/course: if it is clearly the same person (same name),
- *    their old batch is no longer active, the mapped batch is active and our roll is
- *    free there → MOVE them to the mapped batch (re-enrolment). Otherwise link and warn
- *    — their profile is left alone.
- *  - Staff with a different staff role (teacher ↔ incharge, admin) or without the
- *    mapped course → link and warn; the profile is left alone.
+ * What to do when the mobile already has a leave-portal profile. Linking hands
+ * that account to our user through SSO, and a mobile alone does not prove who
+ * someone is (siblings share a guardian's phone; a phone can be edited), so:
+ *  - Never link across the student/staff line, nor to an admin / super admin → refuse.
+ *  - Student in the mapped batch: link only when the roll or the name matches.
+ *  - Student in another batch/course: MOVE them when it is clearly the same person
+ *    (same name), their old batch is no longer active, the mapped batch is active and
+ *    our roll is free there (re-enrolment). Otherwise refuse.
+ *  - Staff: the leave-portal role must be the one we give (teacher / incharge), and
+ *    the name must match unless the account already belongs to the mapped course.
  *  - A profile that is not active → link and warn (the leave portal refuses its login).
+ * Refusals are for an admin to resolve; the reason is shown only to admins.
  */
 export function decideExistingProfile(p: LpProfileRow, t: LinkTarget): LinkDecision {
     if (p.removed_at) return { action: 'refuse', error: 'This mobile belongs to a removed leave-portal account.' };
@@ -317,23 +323,33 @@ export function decideExistingProfile(p: LpProfileRow, t: LinkTarget): LinkDecis
             return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a ${p.role} account ("${p.full_name}") in the leave portal — fix the student's mobile or the leave-portal account.` };
         }
         const sameBatch = p.course_id === t.lpCourseId && p.batch_id === t.lpBatchId;
-        if (!sameBatch) {
-            const canMove = sameName(p.full_name, t.name) && t.currentBatchActive === false && t.targetBatchActive === true && !t.rollTakenInTarget;
+        const namesMatch = sameName(p.full_name, t.name);
+        if (sameBatch) {
+            const rollMatches = Boolean(t.roll && p.roll_number && p.roll_number.trim() === t.roll.trim());
+            if (!rollMatches && !namesMatch) {
+                return { action: 'refuse', error: `Mobile ${p.mobile} already has a leave-portal student in this batch with another roll and name (roll ${p.roll_number ?? '-'}, "${p.full_name}") — a shared phone? Give this student their own mobile.` };
+            }
+        } else {
+            const canMove = namesMatch && t.currentBatchActive === false && t.targetBatchActive === true && !t.rollTakenInTarget;
             if (canMove) {
                 warnings.push(`Moved from leave-portal course ${p.course_id} / batch ${p.batch_id} (old batch expired, same name).`);
                 if (p.status !== 'active') warnings.push(`Leave-portal account status is "${p.status}".`);
                 return { action: 'move', warnings };
             }
-            warnings.push(`Linked to an existing leave-portal student in course ${p.course_id} / batch ${p.batch_id} (roll ${p.roll_number ?? '-'}, "${p.full_name}"), not the mapped batch — profile not changed.`);
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a leave-portal student in course ${p.course_id} / batch ${p.batch_id} (roll ${p.roll_number ?? '-'}, "${p.full_name}"), not the mapped batch — fix the mobile, or move that student in the leave portal.` };
         }
     } else {
-        if (p.role === 'student' || p.role === 'guard' || p.role === 'display') {
-            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a ${p.role} account ("${p.full_name}") in the leave portal.` };
+        if (p.role === 'student' || p.role === 'guard' || p.role === 'display' || p.role === 'admin' || p.is_super_admin) {
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a ${p.is_super_admin ? 'super admin' : p.role} account ("${p.full_name}") in the leave portal.` };
         }
-        if (p.role !== t.kind) warnings.push(`Leave-portal role is "${p.role}", not "${t.kind}" — not changed.`);
-        if (p.role !== 'admin' && t.staffCourseIds && !t.staffCourseIds.includes(t.lpCourseId) && p.course_id !== t.lpCourseId) {
-            warnings.push(`Leave-portal account is not assigned to the mapped course (${t.lpCourseId}) — add it there.`);
+        if (p.role !== t.kind) {
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to a leave-portal ${p.role} ("${p.full_name}"), but this person would be ${t.kind} — change the role in the leave portal or fix the mobile.` };
         }
+        const inCourse = p.course_id === t.lpCourseId || Boolean(t.staffCourseIds?.includes(t.lpCourseId));
+        if (!inCourse && !sameName(p.full_name, t.name)) {
+            return { action: 'refuse', error: `Mobile ${p.mobile} belongs to leave-portal ${p.role} "${p.full_name}" of another course, and the name does not match — fix the mobile.` };
+        }
+        if (!inCourse) warnings.push(`Leave-portal account is not assigned to the mapped course (${t.lpCourseId}) — add it there.`);
     }
     if (p.status !== 'active') warnings.push(`Leave-portal account status is "${p.status}" — it cannot sign in until it is active.`);
     return { action: 'link', warnings };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import type { AttendanceStatus } from "@prisma/client";
 import { isInRollCall, today as todayStr } from "@/lib/attendance";
@@ -54,9 +54,15 @@ export default function AttendancePage() {
     }, []);
 
     /** The batch roster, the day's roll calls and who is away (leave / field). */
+    const loadSeq = useRef(0);
     const loadDay = useCallback(async () => {
         if (!batchName) return;
+        // A slower answer for the previous batch / date must not overwrite this one.
+        const seq = ++loadSeq.current;
+        const stale = () => seq !== loadSeq.current;
         setLoading(true);
+        setSessions([]);
+        setAway(new Map());
         try {
             const q = `batchName=${encodeURIComponent(batchName)}&date=${date}`;
             const [rosterRes, sessionRes, leaveRes] = await Promise.all([
@@ -67,21 +73,22 @@ export default function AttendancePage() {
             const leaveData: { items?: { studentId: string; status: AttendanceStatus }[] } = leaveRes.ok
                 ? await leaveRes.json().catch(() => ({}))
                 : {};
+            const roster: RollCallStudent[] = await rosterRes.json();
+            const day = await sessionRes.json();
+            if (stale()) return;
             setAway(new Map((leaveData.items ?? []).map((i) => [i.studentId, i.status])));
 
-            const roster: RollCallStudent[] = await rosterRes.json();
             // Incomplete / Expelled students are out of the batch: no roll call for them.
             setStudents((Array.isArray(roster) ? roster : []).filter((s) => isInRollCall(s.courseStatus)));
 
-            const day = await sessionRes.json();
             if (!sessionRes.ok) throw new Error(day.error);
             setSessions(day.sessions ?? []);
             setRecentSubjects(day.recentSubjects ?? []);
             setCanDelete(!!day.canDelete);
         } catch {
-            toast.error("এই দিনের রোল কল লোড করা যায়নি।");
+            if (!stale()) toast.error("এই দিনের রোল কল লোড করা যায়নি।");
         } finally {
-            setLoading(false);
+            if (!stale()) setLoading(false);
         }
     }, [batchName, date]);
 

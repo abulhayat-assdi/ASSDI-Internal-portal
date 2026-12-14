@@ -22,7 +22,7 @@ import {
 } from "@/lib/attendanceSession";
 import { logActivity } from "@/lib/activityLog";
 import bcrypt from "bcryptjs";
-import { MINUTE, limitFromEnv, rateLimit } from "@/lib/rateLimit";
+import { MINUTE, isOverLimit, limitFromEnv, recordAttempt } from "@/lib/rateLimit";
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof getSessionUser>>>;
 
@@ -68,7 +68,9 @@ class NoStudentsError extends Error {}
  * teacher so a password cannot be brute-forced from the classroom.
  */
 async function verifyTeacher(courseId: string, teacherId: string, password: string) {
-    if (!rateLimit(`attendance-teacher:${teacherId}`, limitFromEnv("ATTENDANCE_TEACHER", 10), 10 * MINUTE).ok) {
+    // Only wrong passwords count: a teacher saves many roll calls a day.
+    const limitKey = `attendance-teacher:${teacherId}`;
+    if (isOverLimit(limitKey, limitFromEnv("ATTENDANCE_TEACHER", 10))) {
         return {
             error: NextResponse.json(
                 { error: "অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।" },
@@ -83,6 +85,7 @@ async function verifyTeacher(courseId: string, teacherId: string, password: stri
         })
     );
     if (!teacher || !(await bcrypt.compare(password, teacher.passwordHash))) {
+        recordAttempt(limitKey, 10 * MINUTE);
         return {
             error: NextResponse.json({ error: "শিক্ষকের পাসওয়ার্ড সঠিক নয়।" }, { status: 401 }),
         } as const;
