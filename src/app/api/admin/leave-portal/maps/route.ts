@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { audit, leavePortalAdmin, saveBatchMaps, saveCourseMap } from "@/lib/leavePortal/admin";
+import { isAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,12 +20,14 @@ const batchSchema = z.object({
  *   { maps: [{ batchId, lpBatchId|null, enabled? }] } → save/remove batch maps → { ok: true }
  */
 export async function PUT(req: NextRequest) {
-    const ctx = await leavePortalAdmin(req);
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const ctx = await leavePortalAdmin(req, { write: true });
+    if (!ctx) return NextResponse.json({ error: "Forbidden (or the leave portal is not switched on for this course)" }, { status: 403 });
     const body = await req.json().catch(() => null);
     try {
         const c = courseSchema.safeParse(body);
         if (c.success) {
+            // Which leave-portal course we are decides who becomes Incharge: course admins only.
+            if (!isAdmin(ctx.user)) return NextResponse.json({ error: "Only a course admin can change the course map." }, { status: 403 });
             const saved = await saveCourseMap(ctx.courseId, c.data.lpCourseId);
             await audit(ctx.courseId, ctx.user, "LEAVE_PORTAL_COURSE_MAP", String(saved.lpCourseId), `Mapped course to leave-portal course "${saved.lpCourseName}"`);
             return NextResponse.json(saved);

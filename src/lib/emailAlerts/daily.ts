@@ -7,7 +7,7 @@ import { bulletList, dhakaToday, detailsTable, leavePeriod, portalUrl, type Aler
 import { getEmailAlertSettings, type EmailAlertSettings } from './settings';
 import { cleanAddresses, sendAlertOnce, type SendOnceResult } from './send';
 import { currentStreak, streakDatesText } from './streak';
-import { isLeavePortalActive, leaveDays } from '../leavePortal/feed';
+import { isLeavePortalActive, leaveDaysOrThrow } from '../leavePortal/feed';
 
 /**
  * The daily email-alert sweep (07:00 Asia/Dhaka, see instrumentation.ts):
@@ -26,7 +26,7 @@ import { isLeavePortalActive, leaveDays } from '../leavePortal/feed';
  * they neither count nor break the streak. A session with no record for the
  * student is skipped the same way. See ./streak.ts.
  *
- * Each email is keyed by student + the streak's first session, so the same
+ * Each email is keyed by student + the streak's first day, so the same
  * streak is mailed once even though it is seen again every morning.
  */
 
@@ -105,21 +105,29 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                 where: { courseId: course.id, role: 'student', deletedAt: null },
                 select: { email: true, studentBatchName: true, studentRoll: true },
             }),
-            portalActive
-                ? Promise.resolve([])
-                : tx.studentLeaveRequest.findMany({
-                      where: { courseId: course.id, status: 'APPROVED', endDate: { gte: from } },
-                      select: { studentBatchName: true, studentRoll: true, startDate: true, endDate: true },
-                  }),
+            // Approved leaves from the old system still count (leaves granted before
+            // the course switched to the leave portal).
+            tx.studentLeaveRequest.findMany({
+                where: { courseId: course.id, status: 'APPROVED', endDate: { gte: from } },
+                select: { studentBatchName: true, studentRoll: true, startDate: true, endDate: true },
+            }),
         ]);
         return { sessions, records, students, logins, leaves };
     });
     if (!data) return;
 
-    // With the leave portal on, approved leave days come from it instead.
-    const portalLeave = portalActive
-        ? await leaveDays(course.id, data.students.map((s) => s.id), from, today)
-        : new Map<string, Set<string>>();
+    // With the leave portal on, its approved leave days count too. If it cannot
+    // be read, skip the streak emails today rather than mail students who were
+    // on leave as absent.
+    let portalLeave = new Map<string, Set<string>>();
+    if (portalActive) {
+        try {
+            portalLeave = await leaveDaysOrThrow(course.id, data.students.map((s) => s.id), from, today);
+        } catch (err) {
+            console.error('[email-alerts] leave portal unreachable, streak emails skipped', course.id, err);
+            return;
+        }
+    }
 
     // Keeps the query's newest-first order (date, then takenAt).
     const sessionsByBatch = new Map<string, { id: string; date: string }[]>();
@@ -155,12 +163,19 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                 id: s.id,
                 date: s.date,
                 status: status.get(`${s.id}::${student.id}`) ?? null,
-                onLeave: portalDays
-                    ? portalDays.has(s.date)
-                    : leaves.some((l) => l.startDate <= s.date && s.date <= l.endDate),
+                onLeave:
+                    Boolean(portalDays?.has(s.date)) ||
+                    leaves.some((l) => l.startDate <= s.date && s.date <= l.endDate),
             }))
         );
         if (!streak) continue;
+
+        // Keyed by the streak's first day (the same key the daily roll call used,
+        // so streaks already mailed are not mailed again). A streak that reaches
+        // back past the look-back window would get a new first day every
+        // morning, so it is keyed as one ongoing streak instead.
+        const streakKey =
+            streak.startDate <= sessions[sessions.length - 1].date ? 'ongoing' : streak.startDate;
 
         const studentTo = cleanAddresses([loginEmail.get(key), student.email]).slice(0, 1);
         const datesText = streakDatesText(streak.dates);
@@ -178,7 +193,7 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                     courseId: course.id,
                     courseName: course.name,
                     kind: isLate ? 'streak_late' : 'streak_absent',
-                    dedupeKey: `streak_${isLate ? 'late' : 'absent'}:${student.id}:${streak.startSessionId}`,
+                    dedupeKey: `streak_${isLate ? 'late' : 'absent'}:${student.id}:${streakKey}`,
                     to: studentTo,
                     subject,
                     html: renderEmail({
@@ -210,7 +225,7 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                 courseId: course.id,
                 courseName: course.name,
                 kind: 'streak_escalation',
-                dedupeKey: `streak_escalation:${student.id}:${streak.startSessionId}`,
+                dedupeKey: `streak_escalation:${student.id}:${streakKey}`,
                 to: settings.staffRecipients,
                 subject: `টানা ${streak.count}টি সেশনে অনুপস্থিত — ${student.name} (${student.batchName}, রোল ${student.roll})`,
                 html: renderEmail({
@@ -241,7 +256,7 @@ async function runStreaks(course: AlertCourse, settings: EmailAlertSettings, tod
                     courseId: course.id,
                     courseName: course.name,
                     kind: 'streak_guardian',
-                    dedupeKey: `streak_guardian:${student.id}:${streak.startSessionId}`,
+                    dedupeKey: `streak_guardian:${student.id}:${streakKey}`,
                     to: [student.guardianEmail],
                     subject: `${student.name} টানা ${streak.count}টি সেশনে অনুপস্থিত`,
                     html: renderEmail({

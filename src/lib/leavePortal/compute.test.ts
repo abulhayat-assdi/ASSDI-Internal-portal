@@ -178,19 +178,22 @@ describe("computeFieldTrips", () => {
 
 describe("decideExistingProfile", () => {
     const base: LpProfileRow = { id: "p", role: "student", status: "active", full_name: "Abdul Karim", mobile: "01711000000", course_id: 3, batch_id: 30, roll_number: "5" };
-    const target = { kind: "student" as const, name: "abdul  karim", lpCourseId: 3, lpBatchId: 31, targetBatchActive: true, rollTakenInTarget: false };
+    const target = { kind: "student" as const, name: "abdul  karim", roll: "5", lpCourseId: 3, lpBatchId: 31, targetBatchActive: true, rollTakenInTarget: false };
 
-    it("same batch → clean link", () => {
+    it("same batch, same roll or name → clean link", () => {
         expect(decideExistingProfile({ ...base, batch_id: 31 }, { ...target })).toEqual({ action: "link", warnings: [] });
+        expect(decideExistingProfile({ ...base, batch_id: 31, roll_number: "9" }, { ...target })).toEqual({ action: "link", warnings: [] });
+        expect(decideExistingProfile({ ...base, batch_id: 31 }, { ...target, name: "Someone Else" })).toEqual({ action: "link", warnings: [] });
+    });
+    it("same batch, shared phone (other roll and name) → refuse", () => {
+        expect(decideExistingProfile({ ...base, batch_id: 31 }, { ...target, roll: "7", name: "Rahim Uddin" }).action).toBe("refuse");
     });
     it("same person, old batch expired → move", () => {
         expect(decideExistingProfile(base, { ...target, currentBatchActive: false }).action).toBe("move");
     });
-    it("old batch still active, different name or roll taken → link with warning, no move", () => {
+    it("another batch that cannot be moved → refuse", () => {
         for (const t of [{ ...target, currentBatchActive: true }, { ...target, currentBatchActive: false, name: "Someone Else" }, { ...target, currentBatchActive: false, rollTakenInTarget: true }]) {
-            const r = decideExistingProfile(base, t);
-            expect(r.action).toBe("link");
-            if (r.action === "link") expect(r.warnings.length).toBeGreaterThan(0);
+            expect(decideExistingProfile(base, t).action).toBe("refuse");
         }
     });
     it("never crosses the student/staff line", () => {
@@ -198,11 +201,21 @@ describe("decideExistingProfile", () => {
         expect(decideExistingProfile(base, { kind: "teacher", name: "x", lpCourseId: 3 }).action).toBe("refuse");
         expect(decideExistingProfile({ ...base, role: "guard" }, { kind: "incharge", name: "x", lpCourseId: 3 }).action).toBe("refuse");
     });
-    it("staff with another staff role or course → link with warnings; inactive → warning", () => {
-        const r = decideExistingProfile({ ...base, role: "incharge", course_id: 2, status: "pending" }, { kind: "teacher", name: "x", lpCourseId: 3, staffCourseIds: [2] });
+    it("never links staff to an admin, super admin or another staff role", () => {
+        expect(decideExistingProfile({ ...base, role: "admin" }, { kind: "incharge", name: "Abdul Karim", lpCourseId: 3, staffCourseIds: [3] }).action).toBe("refuse");
+        expect(decideExistingProfile({ ...base, role: "incharge", is_super_admin: true }, { kind: "incharge", name: "Abdul Karim", lpCourseId: 3 }).action).toBe("refuse");
+        expect(decideExistingProfile({ ...base, role: "incharge" }, { kind: "teacher", name: "Abdul Karim", lpCourseId: 3, staffCourseIds: [3] }).action).toBe("refuse");
+    });
+    it("staff of another course: same name → link with warning, other name → refuse", () => {
+        const same = decideExistingProfile({ ...base, role: "teacher", course_id: 2 }, { kind: "teacher", name: "Abdul Karim", lpCourseId: 3, staffCourseIds: [2] });
+        expect(same.action).toBe("link");
+        if (same.action === "link") expect(same.warnings).toHaveLength(1);
+        expect(decideExistingProfile({ ...base, role: "teacher", course_id: 2 }, { kind: "teacher", name: "Other Person", lpCourseId: 3, staffCourseIds: [2] }).action).toBe("refuse");
+    });
+    it("staff already in the course → link; inactive → warning", () => {
+        expect(decideExistingProfile({ ...base, role: "teacher", course_id: 2 }, { kind: "teacher", name: "x", lpCourseId: 3, staffCourseIds: [2, 3] })).toEqual({ action: "link", warnings: [] });
+        const r = decideExistingProfile({ ...base, role: "teacher", course_id: 3, status: "pending" }, { kind: "teacher", name: "x", lpCourseId: 3 });
         expect(r.action).toBe("link");
-        if (r.action === "link") expect(r.warnings).toHaveLength(3);
-        const ok = decideExistingProfile({ ...base, role: "teacher", course_id: 2 }, { kind: "teacher", name: "x", lpCourseId: 3, staffCourseIds: [2, 3] });
-        expect(ok).toEqual({ action: "link", warnings: [] });
+        if (r.action === "link") expect(r.warnings).toHaveLength(1);
     });
 });

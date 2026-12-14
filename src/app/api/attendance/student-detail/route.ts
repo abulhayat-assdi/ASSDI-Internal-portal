@@ -61,7 +61,13 @@ export async function GET(req: NextRequest) {
     if (!user || !user.courseId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    if (!isAdmin(user) && !hasRequiredPermission(user, "admin_attendance") && !hasRequiredPermission(user, "attendance")) {
+    if (
+        !isAdmin(user) &&
+        !hasRequiredPermission(user, "admin_attendance") &&
+        !hasRequiredPermission(user, "attendance") &&
+        // The reports page links here too.
+        !hasRequiredPermission(user, "reports")
+    ) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const courseId = user.courseId;
@@ -276,7 +282,7 @@ export async function GET(req: NextRequest) {
         const start = l.start.slice(0, 10) < from ? from : l.start.slice(0, 10);
         const end = l.end.slice(0, 10) > to ? to : l.end.slice(0, 10);
         if (start > end) continue;
-        for (const d of datesBetween(start, end, 62)) {
+        for (const d of datesBetween(start, end)) {
             const list = leaveDayKeys.get(d) ?? [];
             list.push(l);
             leaveDayKeys.set(d, list);

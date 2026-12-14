@@ -7,6 +7,7 @@ import { LOW_ATTENDANCE_THRESHOLD, tally, today } from '../attendance';
 import type { AttendanceStatus, Prisma } from '@prisma/client';
 import { compareSessions } from '../attendanceReport';
 import { currentStreak } from '../emailAlerts/streak';
+import { isLeavePortalActive, leaveDays } from '../leavePortal/feed';
 
 /**
  * The daily attendance sweep.
@@ -118,7 +119,12 @@ async function runForCourse(course: {
             select: { email: true, studentBatchName: true, studentRoll: true },
         });
 
-        return { sessions, records, students, logins };
+        const leaves = await tx.studentLeaveRequest.findMany({
+            where: { courseId: course.id, status: 'APPROVED', endDate: { gte: from } },
+            select: { studentBatchName: true, studentRoll: true, startDate: true, endDate: true },
+        });
+
+        return { sessions, records, students, logins, leaves };
     });
 
     if (!data) return { ...base, skipped: 'no-data' };
@@ -131,6 +137,16 @@ async function runForCourse(course: {
         const list = byStudent.get(r.studentId);
         if (list) list.push(entry);
         else byStudent.set(r.studentId, [entry]);
+    }
+
+    // Days of approved leave are skipped in the streak, as in the daily streak emails.
+    const portalLeave = (await isLeavePortalActive(course.id))
+        ? await leaveDays(course.id, data.students.map((s) => s.id), from, todayStr)
+        : new Map<string, Set<string>>();
+    const localLeave = new Map<string, { startDate: string; endDate: string }[]>();
+    for (const l of data.leaves) {
+        const k = `${l.studentBatchName}::${l.studentRoll}`;
+        localLeave.set(k, [...(localLeave.get(k) ?? []), l]);
     }
 
     const loginEmail = new Map(
@@ -154,7 +170,16 @@ async function runForCourse(course: {
 
         // Consecutive absent sessions, counted back from the most recent one.
         // On Leave and Field sessions are skipped, as in the streak emails.
-        const current = currentStreak([...entries].reverse());
+        const ownLeave = localLeave.get(key) ?? [];
+        const portalDays = portalLeave.get(student.id);
+        const current = currentStreak(
+            [...entries].reverse().map((e) => ({
+                ...e,
+                onLeave:
+                    Boolean(portalDays?.has(e.date)) ||
+                    ownLeave.some((l) => l.startDate <= e.date && e.date <= l.endDate),
+            }))
+        );
         const streak = current?.type === 'ABSENT' ? current.count : 0;
         if (streak >= ABSENCE_STREAK) {
             streakStudents.push({

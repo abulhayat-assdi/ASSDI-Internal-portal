@@ -22,7 +22,7 @@ import type { AccountStatus } from './accounts';
  * (status active) and staff_courses rows. The password is random and never shown.
  */
 
-const PROFILE_COLUMNS = 'id,role,status,full_name,mobile,course_id,batch_id,roll_number,removed_at';
+const PROFILE_COLUMNS = 'id,role,status,full_name,mobile,course_id,batch_id,roll_number,removed_at,is_super_admin';
 
 export interface ProvisionResult {
     accountId: string | null;
@@ -58,6 +58,20 @@ function cleanName(name: string): string {
 async function profileByMobile(mobile: string): Promise<LpProfileRow | null> {
     const rows = await select<LpProfileRow>('profiles', [['select', PROFILE_COLUMNS], ['mobile', `eq.${mobile}`], ['limit', '1']]);
     return rows[0] ?? null;
+}
+
+/** Another student row (any course) already linked to this leave-portal account? Returns a short label. */
+async function linkedElsewhere(lpUserId: string, courseId: string, batchStudentId: string): Promise<string | null> {
+    return withCourseContext({ courseId: null, isSuperAdmin: true }, async (tx) => {
+        const other = await tx.leavePortalAccount.findFirst({
+            where: { lpUserId, kind: 'student', NOT: { courseId, batchStudentId } },
+            select: { courseId: true, batchStudentId: true },
+        });
+        if (!other) return null;
+        if (other.courseId !== courseId || !other.batchStudentId) return 'in another course';
+        const st = await tx.batchStudent.findFirst({ where: { id: other.batchStudentId }, select: { roll: true, batchName: true } });
+        return st ? `${st.batchName}, roll ${st.roll}` : 'in this course';
+    });
 }
 
 async function profileById(id: string): Promise<LpProfileRow | null> {
@@ -206,6 +220,7 @@ export async function ensureStudentAccount(courseId: string, batchStudentId: str
             const decision = decideExistingProfile(found, {
                 kind: 'student',
                 name,
+                roll,
                 lpCourseId: local.map.lpCourseId,
                 lpBatchId: local.map.lpBatchId,
                 currentBatchActive: found.batch_id != null ? batches.get(found.batch_id)?.is_active ?? true : true,
@@ -213,6 +228,8 @@ export async function ensureStudentAccount(courseId: string, batchStudentId: str
                 rollTakenInTarget: target ? await rollTaken(local.map.lpBatchId, roll, found.id) : true,
             });
             if (decision.action === 'refuse') return fail(courseId, 'student', key, mobile, decision.error);
+            const holder = await linkedElsewhere(found.id, courseId, batchStudentId);
+            if (holder) return fail(courseId, 'student', key, mobile, `That leave-portal account is already linked to another student (${holder}). Two students cannot share one account — give this student their own mobile.`);
             if (decision.action === 'move') {
                 await update('profiles', [['id', `eq.${found.id}`], ['role', 'eq.student']], {
                     course_id: local.map.lpCourseId,
@@ -418,6 +435,7 @@ export async function syncBatch(courseId: string, batchId: string, apply: boolea
             const d = decideExistingProfile(found, {
                 kind: 'student',
                 name: cleanName(s.name),
+                roll,
                 lpCourseId: map.lpCourseId,
                 lpBatchId: map.lpBatchId,
                 currentBatchActive: found.batch_id != null ? batches.get(found.batch_id)?.is_active ?? true : true,

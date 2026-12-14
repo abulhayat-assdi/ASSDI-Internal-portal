@@ -79,7 +79,10 @@ export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean)
     }
     if (result.status === 'ERROR' || !result.lpUserId) {
         console.warn('[leave-portal] account not ready:', result.message);
-        return denied(409, `Leave Portal অ্যাকাউন্ট তৈরি/সংযোগ করা যায়নি: ${result.message} — অ্যাডমিনকে জানান।`);
+        // The reason can name another person's account (whose mobile it is), so
+        // only admins see it here; everyone else sees it via the admin's problem list.
+        const detail = role === 'incharge' ? `: ${result.message}` : '। আপনার প্রোফাইলের মোবাইল নম্বর ঠিক আছে কি না দেখুন';
+        return denied(409, `Leave Portal অ্যাকাউন্ট তৈরি/সংযোগ করা যায়নি${detail} — অ্যাডমিনকে জানান।`);
     }
     const location = await ssoUrlForUser(result.lpUserId, role);
     return { ok: true, location, role };

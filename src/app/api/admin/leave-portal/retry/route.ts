@@ -10,8 +10,8 @@ const schema = z.object({ accountId: z.string().min(1) });
 
 /** POST /api/admin/leave-portal/retry { accountId } → { accountId, status, lpUserId, message } */
 export async function POST(req: NextRequest) {
-    const ctx = await leavePortalAdmin(req);
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const ctx = await leavePortalAdmin(req, { write: true });
+    if (!ctx) return NextResponse.json({ error: "Forbidden (or the leave portal is not switched on for this course)" }, { status: 403 });
     const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "accountId is required" }, { status: 400 });
     try {
