@@ -176,6 +176,14 @@ describe("computeFieldTrips", () => {
     });
 });
 
+describe("buildSsoUrl target", () => {
+    it("staff can land on the display, students never", () => {
+        expect(new URL(buildSsoUrl("https://lp.example", "t", "incharge", "display")).searchParams.get("next")).toBe("/display");
+        expect(new URL(buildSsoUrl("https://lp.example", "t", "teacher", "display")).searchParams.get("next")).toBe("/display");
+        expect(new URL(buildSsoUrl("https://lp.example", "t", "student", "display")).searchParams.get("next")).toBe("/student");
+    });
+});
+
 describe("decideExistingProfile", () => {
     const base: LpProfileRow = { id: "p", role: "student", status: "active", full_name: "Abdul Karim", mobile: "01711000000", course_id: 3, batch_id: 30, roll_number: "5" };
     const target = { kind: "student" as const, name: "abdul  karim", roll: "5", lpCourseId: 3, lpBatchId: 31, targetBatchActive: true, rollTakenInTarget: false };

@@ -251,9 +251,13 @@ export function roleHome(role: LpRole): '/student' | '/teacher' | '/incharge' {
     return role === 'student' ? '/student' : role === 'teacher' ? '/teacher' : '/incharge';
 }
 
-/** `${portal}/sso?token_hash=…&type=magiclink&next=/role` */
-export function buildSsoUrl(portalUrl: string, tokenHash: string, role: LpRole): string {
-    const qs = new URLSearchParams({ token_hash: tokenHash, type: 'magiclink', next: roleHome(role) });
+/** Where the leave portal opens after SSO: the role's home, or (staff only) the live gate display. */
+export type LaunchTarget = 'home' | 'display';
+
+/** `${portal}/sso?token_hash=…&type=magiclink&next=/role` (or `next=/display` for staff). */
+export function buildSsoUrl(portalUrl: string, tokenHash: string, role: LpRole, target: LaunchTarget = 'home'): string {
+    const next = target === 'display' && role !== 'student' ? '/display' : roleHome(role);
+    const qs = new URLSearchParams({ token_hash: tokenHash, type: 'magiclink', next });
     return `${portalUrl.replace(/\/+$/, '')}/sso?${qs.toString()}`;
 }
 

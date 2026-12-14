@@ -8,7 +8,7 @@ import { withCourseContext } from '@/lib/db';
 import { LEAVE_PORTAL_FEATURE } from './accounts';
 import { LeavePortalError, adminGenerateMagicLink, adminGetUser } from './client';
 import { getLeavePortalConfig } from './config';
-import { buildSsoUrl, leavePortalRoleFor, type LpRole } from './compute';
+import { buildSsoUrl, leavePortalRoleFor, type LaunchTarget, type LpRole } from './compute';
 import { ensureStaffAccount, ensureStudentAccount } from './provision';
 
 /**
@@ -33,7 +33,7 @@ export function launchRoleFor(user: JWTPayload): LpRole | null {
 }
 
 /** Magic-link SSO URL for an existing leave-portal user id. */
-export async function ssoUrlForUser(lpUserId: string, role: LpRole): Promise<string> {
+export async function ssoUrlForUser(lpUserId: string, role: LpRole, target: LaunchTarget = 'home'): Promise<string> {
     const cfg = getLeavePortalConfig();
     if (!cfg) throw new LeavePortalError('not_configured', 'Leave portal is not configured.');
     // Never generate a link for an unknown email (GoTrue would sign up a bare login): read the user first.
@@ -45,10 +45,10 @@ export async function ssoUrlForUser(lpUserId: string, role: LpRole): Promise<str
     }
     const link = await adminGenerateMagicLink(email);
     if (link.userId && link.userId !== lpUserId) throw new LeavePortalError('bad_response', 'Leave portal returned a token for a different account.');
-    return buildSsoUrl(cfg.portalUrl, link.hashedToken, role);
+    return buildSsoUrl(cfg.portalUrl, link.hashedToken, role, target);
 }
 
-export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean): Promise<LeavePortalLaunchResult> {
+export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean, target: LaunchTarget = 'home'): Promise<LeavePortalLaunchResult> {
     const loginPath = asStaff ? '/login' : '/student-login';
     const user = await getSessionUser(req);
     if (!user?.courseId || user.role === 'super_admin') return { ok: false, reason: 'signed_out', loginPath };
@@ -84,6 +84,6 @@ export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean)
         const detail = role === 'incharge' ? `: ${result.message}` : '। আপনার প্রোফাইলের মোবাইল নম্বর ঠিক আছে কি না দেখুন';
         return denied(409, `Leave Portal অ্যাকাউন্ট তৈরি/সংযোগ করা যায়নি${detail} — অ্যাডমিনকে জানান।`);
     }
-    const location = await ssoUrlForUser(result.lpUserId, role);
+    const location = await ssoUrlForUser(result.lpUserId, role, target);
     return { ok: true, location, role };
 }

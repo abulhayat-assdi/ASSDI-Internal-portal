@@ -5,11 +5,14 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * GET /api/leave-portal/launch[?as=staff][&embed=1]
+ * GET /api/leave-portal/launch[?as=staff][&embed=1][&to=display]
  * Signs the portal user into the Leave Portal (Gate-Access-Portal) with a
  * one-time magic-link token: 302 → <LEAVE_PORTAL_URL>/sso?token_hash=…&type=magiclink&next=/student|/teacher|/incharge.
  * Public in middleware (like the pronunciation launcher) so a signed-out
  * browser is sent to the login page; the session is checked here.
+ *
+ * to=display: staff land on the leave portal's live gate display (who is outside,
+ * on leave, late) instead of their home page. Ignored for students.
  *
  * embed=1: opened inside the frame on the portal's leave page. The login page
  * refuses to be framed, so a signed-out person is sent there in the whole window.
@@ -17,9 +20,10 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
     const asStaff = req.nextUrl.searchParams.get("as") === "staff";
     const embedded = req.nextUrl.searchParams.get("embed") === "1";
+    const target = req.nextUrl.searchParams.get("to") === "display" ? "display" : "home";
     let result;
     try {
-        result = await buildLeavePortalLaunch(req, asStaff);
+        result = await buildLeavePortalLaunch(req, asStaff, target);
     } catch (err) {
         console.error("[leave-portal] launch failed:", err instanceof Error ? err.message : "unknown");
         return page(502, "Leave Portal এখন খোলা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।");

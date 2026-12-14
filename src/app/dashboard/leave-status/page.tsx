@@ -119,6 +119,8 @@ export default function LeaveStatusPage() {
     const rangeLabel = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
 
     return (
+        <div className="space-y-5">
+            {source === "leave_portal" && <LiveGateDisplay />}
         <div className="max-w-6xl mx-auto space-y-5">
             <div>
                 <h1 className="text-2xl font-bold text-slate-900">Who&apos;s on Leave</h1>
@@ -291,5 +293,41 @@ export default function LeaveStatusPage() {
                 )}
             </div>
         </div>
+        </div>
+    );
+}
+
+/**
+ * The leave portal's live gate display (who is outside right now, who came back
+ * late, today's exits and approvals), signed in with the viewer's own staff
+ * account. It is built for a wide screen, so it keeps a 16:9 shape.
+ */
+function LiveGateDisplay() {
+    return (
+        <section className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 className="text-lg font-semibold text-slate-900">Live Gate &amp; Leave Status</h2>
+                    <p className="text-sm text-slate-500">এখন কে বাইরে, কে ছুটিতে, কে দেরিতে ফিরেছে — Leave Portal থেকে সরাসরি।</p>
+                </div>
+                <a
+                    href="/api/leave-portal/launch?as=staff&to=display"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                    Full screen ↗
+                </a>
+            </div>
+            {/* The display refuses narrow screens (< 1024px), so a small window scrolls sideways instead. */}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <iframe
+                    src="/api/leave-portal/launch?embed=1&as=staff&to=display"
+                    title="Live Gate & Leave Status"
+                    referrerPolicy="no-referrer"
+                    className="block w-full min-w-[1024px] aspect-video bg-white"
+                />
+            </div>
+        </section>
     );
 }
