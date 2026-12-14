@@ -9,7 +9,7 @@ import type { PendingNotice } from "./dispatch";
 import { conflict, notFound } from "./errors";
 import { eventInclude, toEventDTO } from "./mappers";
 import { expandRecurrence, keyDayDiff, normalizeRecurrence } from "./recurrence";
-import { allStaffIds, loadBatches, loadCategory, loadStaff } from "./refs";
+import { activeStaff, allStaffIds, loadBatches, loadCategory } from "./refs";
 import type { CreateEventBody, UpdateEventBody } from "./schemas";
 import { removeOrphanFiles } from "./storage";
 import { diffFields, resolveTimeRange, sameRange, timeFieldsOf, type TimeFields } from "./timeInput";
@@ -133,8 +133,7 @@ export async function loadEventDTO(tx: Tx, courseId: string, id: string): Promis
 async function resolveRecipients(tx: Tx, courseId: string, emailEnabled: boolean, recipientIds: string[] | undefined): Promise<string[]> {
     if (!emailEnabled) return [];
     if (recipientIds === undefined) return allStaffIds(tx, courseId);
-    await loadStaff(tx, courseId, recipientIds);
-    return [...new Set(recipientIds)];
+    return [...(await activeStaff(tx, courseId, recipientIds)).keys()];
 }
 
 // ── Create ──────────────────────────────────────────────────────────────
@@ -149,7 +148,8 @@ export async function createEvent(tx: Tx, courseId: string, body: CreateEventBod
     const range = resolveTimeRange(body);
     await loadCategory(tx, courseId, body.categoryId);
     await loadBatches(tx, courseId, body.batchIds ?? []);
-    await loadStaff(tx, courseId, body.assigneeIds ?? []);
+    // Drop anyone no longer active staff (e.g. a duplicate of an older event).
+    body = { ...body, assigneeIds: [...(await activeStaff(tx, courseId, body.assigneeIds ?? [])).keys()] };
     const emailEnabled = Boolean(body.emailEnabled);
     const recipientIds = await resolveRecipients(tx, courseId, emailEnabled, body.recipientIds);
 
@@ -231,6 +231,8 @@ function rangeView(r: TimeRange) {
 export interface UpdateResult {
     event: NoticeEventDTO;
     notices: PendingNotice[];
+    /** Stored files no attachment row uses any more — unlink after commit. */
+    orphanFiles?: string[];
 }
 
 export async function updateEvent(
@@ -260,8 +262,9 @@ export async function updateEvent(
         newCategory = await loadCategory(tx, courseId, body.categoryId);
     }
     const batchNames = body.batchIds !== undefined ? await loadBatches(tx, courseId, body.batchIds) : null;
-    const assigneeNames = body.assigneeIds !== undefined ? await loadStaff(tx, courseId, body.assigneeIds) : null;
-    if (body.recipientIds !== undefined) await loadStaff(tx, courseId, body.recipientIds);
+    // The edit form sends links back as loaded; anyone deleted / no longer staff since is dropped, not an error.
+    const assigneeNames = body.assigneeIds !== undefined ? await activeStaff(tx, courseId, body.assigneeIds) : null;
+    if (body.recipientIds !== undefined) body = { ...body, recipientIds: [...(await activeStaff(tx, courseId, body.recipientIds)).keys()] };
 
     // Time: merged form fields of the primary; following occurrences shift by the same day delta.
     const timeKeys = (["startDate", "startTime", "endDate", "endTime"] as const).filter((k) => body[k] !== undefined);
@@ -279,7 +282,10 @@ export async function updateEvent(
                 keyDayDiff(oldPrimaryFields.startDate, oldPrimaryFields.endDate),
             );
         }
-        resolveTimeRange(primaryFields); // validate early
+        const nextRange = resolveTimeRange(primaryFields); // validate early
+        // The form always sends the time fields; unchanged ones must not re-time
+        // the following occurrences of a series (they may have been moved one by one).
+        if (sameRange(nextRange, { startAt: primary.startAt, endAt: primary.endAt, allDay: primary.allDay })) primaryFields = null;
     }
     const dayShift = primaryFields ? keyDayDiff(oldPrimaryFields.startDate, primaryFields.startDate) : 0;
     const span = primaryFields?.endDate ? keyDayDiff(primaryFields.startDate, primaryFields.endDate) : null;
@@ -399,12 +405,21 @@ export async function updateEvent(
         await recordHistory(tx, courseId, t.id, timeChanged ? "rescheduled" : "updated", changes, actor);
 
         if (emailAfter && t.status === "scheduled") {
-            if (!t.emailEnabled) notices.push({ kind: "created", eventId: t.id });
-            else if (timeChanged) notices.push({ kind: "rescheduled", eventId: t.id, previous: before });
+            if (!t.emailEnabled) {
+                // Switched on (again): everyone gets the invite; a re-enable is a new mail, not a duplicate.
+                notices.push({ kind: "created", eventId: t.id, resend: true });
+            } else {
+                if (timeChanged) notices.push({ kind: "rescheduled", eventId: t.id, previous: before });
+                // People added while email was already on get the invite (the others already have it;
+                // on a time change the reschedule mail above reaches them too).
+                const added = nextRecipients.filter((u) => !currentRecipients.includes(u));
+                if (added.length && !timeChanged) notices.push({ kind: "created", eventId: t.id, onlyUserIds: added });
+            }
         }
     }
 
-    return { event: await loadEventDTO(tx, courseId, primary.id), notices };
+    const orphanFiles = removePaths.length ? await removeOrphanFiles(tx, courseId, removePaths) : [];
+    return { event: await loadEventDTO(tx, courseId, primary.id), notices, orphanFiles };
 }
 
 // ── Delete ──────────────────────────────────────────────────────────────

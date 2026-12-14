@@ -1,8 +1,9 @@
 import "server-only";
 import path from "path";
 import { randomUUID } from "crypto";
-import { mkdir, unlink, writeFile } from "fs/promises";
+import { mkdir, readdir, stat, unlink, writeFile } from "fs/promises";
 import type { Prisma } from "@prisma/client";
+import { withCourseContext } from "@/lib/db";
 import { getStorageBase, normalizeStoredPath, resolveStoredFile } from "@/lib/fileAccess";
 import { verifyFileSignature } from "@/lib/uploadGuard";
 import type { UploadedFileDTO } from "../types";
@@ -108,4 +109,44 @@ export async function unlinkStoredFiles(paths: string[]): Promise<void> {
         if (!resolved) continue;
         await unlink(resolved.absolutePath).catch((err) => console.warn("[notice-board] unlink failed:", err?.message ?? err));
     }
+}
+
+/** Uploads with no attachment row are kept this long (the form may still be open). */
+export const PENDING_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+let lastSweepAt = 0;
+
+/**
+ * Deletes files under notice-board/<courseId>/ that no attachment row points to
+ * and that are older than PENDING_UPLOAD_TTL_MS — uploads from a form that was
+ * cancelled or never saved. Runs at most every 6 hours; never throws.
+ */
+export async function sweepOrphanUploads(now = Date.now()): Promise<number> {
+    if (now - lastSweepAt < 6 * 60 * 60 * 1000) return 0;
+    lastSweepAt = now;
+    let removed = 0;
+    try {
+        const root = path.resolve(getStorageBase(), "notice-board");
+        const courseDirs = await readdir(root, { withFileTypes: true }).catch(() => []);
+        for (const dir of courseDirs) {
+            if (!dir.isDirectory()) continue;
+            const courseId = dir.name;
+            const names = await readdir(path.join(root, courseId)).catch(() => [] as string[]);
+            const old: string[] = [];
+            for (const name of names) {
+                const st = await stat(path.join(root, courseId, name)).catch(() => null);
+                if (st?.isFile() && now - st.mtimeMs > PENDING_UPLOAD_TTL_MS) old.push(`${storagePrefix(courseId)}${name}`);
+            }
+            if (!old.length) continue;
+            const used = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
+                tx.noticeEventAttachment.findMany({ where: { courseId, storedPath: { in: old } }, select: { storedPath: true } }),
+            );
+            const keep = new Set(used.map((u) => u.storedPath));
+            const orphans = old.filter((p) => !keep.has(p));
+            await unlinkStoredFiles(orphans);
+            removed += orphans.length;
+        }
+    } catch (error) {
+        console.error("[notice-board] orphan upload sweep failed:", error instanceof Error ? error.message : error);
+    }
+    return removed;
 }

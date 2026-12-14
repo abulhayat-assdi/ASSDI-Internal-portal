@@ -26,6 +26,23 @@ export async function loadStaff(tx: Prisma.TransactionClient, courseId: string, 
     return out;
 }
 
+/**
+ * Like loadStaff, but silently drops ids that are not (or no longer) active
+ * staff — for assignee/recipient lists sent back by the edit form, which may
+ * still hold someone who was deleted or changed role since the event was made.
+ */
+export async function activeStaff(tx: Prisma.TransactionClient, courseId: string, ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    const out = new Map<string, string>();
+    if (!unique.length) return out;
+    const rows = await tx.user.findMany({
+        where: { ...staffWhere(courseId), id: { in: unique } },
+        select: { id: true, displayName: true },
+    });
+    for (const r of rows) out.set(r.id, r.displayName);
+    return out;
+}
+
 /** id → name for the given batch ids; 400 if any is not a batch of the course. */
 export async function loadBatches(tx: Prisma.TransactionClient, courseId: string, ids: string[]): Promise<Map<string, string>> {
     const unique = [...new Set(ids.filter(Boolean))];

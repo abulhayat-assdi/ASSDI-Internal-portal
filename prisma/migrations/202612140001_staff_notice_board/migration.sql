@@ -314,16 +314,36 @@ CROSS JOIN (VALUES
 ON CONFLICT ("course_id", "name") DO NOTHING;
 
 -- ── Copy legacy staff notices into the board ("সাধারণ নোটিশ", all-day) ─────
--- notices.date is a free-form string; 'YYYY-MM-DD…' is used as the day,
--- anything else falls back to the creation day. The legacy table is dropped
--- in a later release.
+-- notices.date is a free-form string; a valid 'YYYY-MM-DD…' is used as the day,
+-- anything else (including impossible dates like 2025-02-30) falls back to the
+-- creation day. notices.description is PLAIN text, while the board renders
+-- descriptions as HTML: it is HTML-escaped and its line breaks become <br>.
+-- The legacy table is dropped in a later release.
+CREATE FUNCTION pg_temp.nb_legacy_day(raw text, fallback timestamp) RETURNS date
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF raw ~ '^\d{4}-\d{2}-\d{2}' THEN
+    RETURN substring(raw from 1 for 10)::date;
+  END IF;
+  RETURN (fallback AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Dhaka')::date;
+EXCEPTION WHEN others THEN
+  RETURN (fallback AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Dhaka')::date;
+END $$;
+
+CREATE FUNCTION pg_temp.nb_text_to_html(raw text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN btrim(COALESCE(raw, '')) = '' THEN ''
+    ELSE '<p>' || replace(replace(replace(replace(replace(replace(replace(
+           raw, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '"', '&quot;'), '''', '&#39;'),
+           E'\r', ''), E'\n', '<br>') || '</p>'
+  END
+$$;
+
 INSERT INTO "notice_events" (
   "id", "course_id", "category_id", "title", "description", "start_at", "all_day",
   "priority", "legacy_notice_id", "created_by_id", "created_by_name", "created_at", "updated_at")
-SELECT gen_random_uuid()::text, n.course_id, cat.id, n.title, COALESCE(n.description, ''),
-  (CASE WHEN n.date ~ '^\d{4}-\d{2}-\d{2}' THEN substring(n.date from 1 for 10)::date
-        ELSE (n.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Dhaka')::date END
-  )::timestamp AT TIME ZONE 'Asia/Dhaka' AT TIME ZONE 'UTC',
+SELECT gen_random_uuid()::text, n.course_id, cat.id, n.title, pg_temp.nb_text_to_html(n.description),
+  pg_temp.nb_legacy_day(n.date, n.created_at)::timestamp AT TIME ZONE 'Asia/Dhaka' AT TIME ZONE 'UTC',
   true,
   CASE WHEN n.priority IN ('urgent', 'high') THEN 'urgent'
        WHEN n.priority = 'important' THEN 'important' ELSE 'normal' END,

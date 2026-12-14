@@ -33,6 +33,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         const actor = actorOf(user);
         const result = await inCourse(user.courseId, (tx) => updateEvent(tx, user.courseId, id, body, files, actor), 30_000);
         fireNotices(user.courseId, actor.name, result.notices);
+        if (result.orphanFiles?.length) void unlinkStoredFiles(result.orphanFiles);
         return NextResponse.json({ event: result.event });
     } catch (error) {
         return errorResponse(error, "update event");

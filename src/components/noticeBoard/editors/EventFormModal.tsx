@@ -102,6 +102,46 @@ function emptyForm(meta: NoticeBoardMeta): FormState {
     };
 }
 
+/** Form → API input (without attachments / recurrence). */
+function formToInput(form: FormState): NoticeEventInput {
+    return {
+        title: form.title.trim(),
+        description: form.description,
+        categoryId: form.categoryId,
+        startDate: form.startDate,
+        startTime: form.allDay ? null : form.startTime || null,
+        endDate: form.endDate || null,
+        endTime: form.allDay ? null : form.endTime || null,
+        location: form.location.trim(),
+        onlineLink: form.onlineLink.trim(),
+        priority: form.priority,
+        pinned: form.pinned,
+        batchIds: form.batchIds,
+        assigneeIds: form.assigneeIds,
+        emailEnabled: form.emailEnabled,
+        recipientIds: form.emailEnabled ? form.recipientIds : [],
+    };
+}
+
+const TIME_KEYS = ["startDate", "startTime", "endDate", "endTime"] as const;
+const sameValue = (a: unknown, b: unknown) =>
+    Array.isArray(a) && Array.isArray(b) ? a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|") : a === b;
+
+/** Fields of `next` that differ from `base`; the four time fields travel together. */
+function changedFields(base: NoticeEventInput, next: NoticeEventInput): Partial<NoticeEventInput> {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(next)) {
+        if (k === "attachments" || (TIME_KEYS as readonly string[]).includes(k)) continue;
+        if (!sameValue((base as unknown as Record<string, unknown>)[k], v)) out[k] = v;
+    }
+    if (TIME_KEYS.some((k) => !sameValue(base[k] ?? null, next[k] ?? null))) {
+        for (const k of TIME_KEYS) out[k] = next[k] ?? null;
+    }
+    // Recipients only mean something with email on; keep the pair consistent.
+    if ("emailEnabled" in out && next.emailEnabled) out.recipientIds = next.recipientIds;
+    return out as Partial<NoticeEventInput>;
+}
+
 function formFromEvent(ev: NoticeEventDetailDTO, duplicate: boolean): FormState {
     const start = new Date(ev.startAt);
     const end = ev.endAt ? new Date(ev.endAt) : null;
@@ -343,28 +383,18 @@ export function EventFormModal({ open, onClose, onSaved, eventId, duplicateFromI
             const latestConflicts = await runConflictCheck(conflictInput);
 
             const input: NoticeEventInput = {
-                title: form.title.trim(),
-                description: form.description,
-                categoryId: form.categoryId,
-                startDate: form.startDate,
-                startTime: form.allDay ? null : form.startTime || null,
-                endDate: form.endDate || null,
-                endTime: form.allDay ? null : form.endTime || null,
-                location: form.location.trim(),
-                onlineLink: form.onlineLink.trim(),
-                priority: form.priority,
-                pinned: form.pinned,
-                batchIds: form.batchIds,
-                assigneeIds: form.assigneeIds,
-                emailEnabled: form.emailEnabled,
-                recipientIds: form.emailEnabled ? form.recipientIds : [],
+                ...formToInput(form),
                 attachments: files.filter((f) => f.status === "done" && f.uploaded).map((f) => f.uploaded!),
             };
 
             let saved: NoticeEventDTO;
             if (isEdit && eventId) {
+                // Send only what changed, so "this and following" doesn't overwrite
+                // fields the user never touched on the other occurrences.
+                const changed = source ? changedFields(formToInput(formFromEvent(source, false)), input) : input;
                 const { event } = await noticeBoardApi.updateEvent(eventId, {
-                    ...input,
+                    ...changed,
+                    attachments: input.attachments,
                     removeAttachmentIds: removeIds,
                     ...(source?.seriesId ? { applyToSeries } : {}),
                 });

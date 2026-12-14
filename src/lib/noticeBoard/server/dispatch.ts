@@ -10,7 +10,7 @@ import type { TimeRange } from "../time";
  * send; the response is never held up.
  */
 export type PendingNotice =
-    | { kind: "created"; eventId: string; occurrenceCount?: number }
+    | { kind: "created"; eventId: string; occurrenceCount?: number; onlyUserIds?: string[]; resend?: boolean }
     | { kind: "rescheduled"; eventId: string; previous: TimeRange }
     | { kind: "cancelled"; eventId: string }
     | { kind: "minutes"; eventId: string }
@@ -31,7 +31,7 @@ export function fireNotices(courseId: string, actorName: string, notices: Pendin
         const ctx = { courseId, eventId: n.eventId, actorName };
         switch (n.kind) {
             case "created":
-                return notifyEventCreated({ ...ctx, occurrenceCount: n.occurrenceCount });
+                return notifyEventCreated({ ...ctx, occurrenceCount: n.occurrenceCount, onlyUserIds: n.onlyUserIds, resend: n.resend });
             case "rescheduled":
                 return notifyEventRescheduled({ ...ctx, previous: n.previous });
             case "cancelled":

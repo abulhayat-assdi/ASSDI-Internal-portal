@@ -4,6 +4,7 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { runNoticeBoardReminders } from "@/lib/noticeBoard/reminders";
+import { sweepOrphanUploads } from "@/lib/noticeBoard/server/storage";
 
 /**
  * POST /api/cron/notice-board-reminders — "starts in 1 hour" emails for
@@ -26,11 +27,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
     const results = await runNoticeBoardReminders();
+    // Housekeeping piggy-backs on this frequent job (self-throttled to every 6 h).
+    const orphanUploadsRemoved = await sweepOrphanUploads();
     return NextResponse.json({
         ran: results.length,
         due: results.reduce((sum, r) => sum + r.due, 0),
         sent: results.reduce((sum, r) => sum + r.sent, 0),
         failed: results.reduce((sum, r) => sum + r.failed, 0),
+        orphanUploadsRemoved,
         results,
     });
 }

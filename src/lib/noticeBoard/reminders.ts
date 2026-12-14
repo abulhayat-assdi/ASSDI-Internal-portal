@@ -77,7 +77,9 @@ async function runForCourse(course: MailCourse, now: Date): Promise<NoticeRemind
             });
             result.sent += send.sent;
             result.failed += send.failed;
-            if (send.status === "failed") continue; // retry on the next run
+            // Retry on the next run (until the start) — a partial send retries only the
+            // addresses that failed, since the log remembers who already got it.
+            if (send.status === "failed" || send.status === "partial") continue;
 
             await withCourseContext(ctx, (tx) =>
                 tx.noticeEvent.updateMany({

@@ -26,6 +26,8 @@ export interface LoadedEvent {
     event: MailEvent;
     emailEnabled: boolean;
     recipients: string[];
+    /** Same recipients with their user ids (to mail only newly added ones). */
+    recipientUsers: { userId: string; email: string }[];
     minutes: MailMinutes | null;
     hasMinutes: boolean;
     cancelledAt: Date | null;
@@ -56,7 +58,7 @@ export async function loadEvent(courseId: string, eventId: string): Promise<Load
                 category: { select: { name: true, icon: true } },
                 batches: { select: { batch: { select: { name: true } } } },
                 assignees: { select: { user: { select: { displayName: true, deletedAt: true } } } },
-                recipients: { select: { user: { select: { email: true, deletedAt: true } } } },
+                recipients: { select: { userId: true, user: { select: { email: true, deletedAt: true } } } },
                 minutes: { select: { discussion: true, decisions: true, recordedByName: true } },
                 actionItems: {
                     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -89,6 +91,9 @@ export async function loadEvent(courseId: string, eventId: string): Promise<Load
         event,
         emailEnabled: row.emailEnabled,
         recipients: cleanEmails(row.recipients.filter((r) => !r.user.deletedAt).map((r) => r.user.email)),
+        recipientUsers: row.recipients
+            .filter((r) => !r.user.deletedAt && r.user.email)
+            .map((r) => ({ userId: r.userId, email: r.user.email })),
         hasMinutes: Boolean(row.minutes),
         minutes: row.minutes
             ? {
@@ -177,15 +182,20 @@ export async function sendToRecipients(opts: {
         const existing = await withCourseContext(ctx, (tx) =>
             tx.emailLog.findUnique({
                 where: { courseId_dedupeKey: { courseId: course.id, dedupeKey } },
-                select: { status: true },
+                select: { status: true, recipients: true },
             }),
         );
         if (existing?.status === "SENT") return { status: "duplicate", sent: 0, failed: 0 };
+        // A retry after a partial failure mails only those who did not get it yet
+        // (the log's `recipients` holds the addresses already delivered).
+        const alreadyDelivered = new Set(existing?.recipients ?? []);
+        const pending = recipients.filter((a) => !alreadyDelivered.has(a));
+        if (!pending.length) return { status: "duplicate", sent: 0, failed: 0 };
 
         const delivered: string[] = [];
         const failed: string[] = [];
         let firstError: string | null = null;
-        for (const address of recipients) {
+        for (const address of pending) {
             try {
                 const ok = await sendMail({
                     courseName: course.name,
@@ -207,17 +217,19 @@ export async function sendToRecipients(opts: {
 
         const status = failed.length === 0 ? "SENT" : "FAILED";
         const error = failed.length
-            ? `${failed.length}/${recipients.length} failed (${failed.join(", ")}): ${firstError ?? ""}`.slice(0, 1000)
+            ? `${failed.length}/${pending.length} failed (${failed.join(", ")}): ${firstError ?? ""}`.slice(0, 1000)
             : null;
+        // Only real deliveries go in `recipients`, so a later retry can skip them.
+        const deliveredAll = [...new Set([...alreadyDelivered, ...delivered])];
         await withCourseContext(ctx, (tx) =>
             tx.emailLog.upsert({
                 where: { courseId_dedupeKey: { courseId: course.id, dedupeKey } },
-                update: { status, error, recipients: delivered.length ? delivered : recipients, subject, createdAt: new Date() },
+                update: { status, error, recipients: deliveredAll, subject, createdAt: new Date() },
                 create: {
                     courseId: course.id,
                     kind: logKind,
                     dedupeKey,
-                    recipients: delivered.length ? delivered : recipients,
+                    recipients: deliveredAll,
                     subject,
                     status,
                     error,
@@ -227,7 +239,7 @@ export async function sendToRecipients(opts: {
 
         if (failed.length) console.error(`[notice-board] ${logKind} ${dedupeKey}: ${error}`);
         return {
-            status: failed.length === 0 ? "sent" : delivered.length ? "partial" : "failed",
+            status: failed.length === 0 ? "sent" : deliveredAll.length ? "partial" : "failed",
             sent: delivered.length,
             failed: failed.length,
         };

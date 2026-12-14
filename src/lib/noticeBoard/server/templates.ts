@@ -19,6 +19,10 @@ export async function validateSteps(tx: Tx, courseId: string, steps: TemplateSte
     const ids = [...new Set(steps.map((s) => s.categoryId))];
     const found = await tx.noticeCategory.findMany({ where: { courseId, id: { in: ids } }, select: { id: true } });
     if (found.length !== ids.length) throw badRequest("একটি ধাপের ক্যাটাগরি পাওয়া যায়নি।");
+    // A multi-day program with a start time needs an end time (resolveTimeRange
+    // refuses it) — catch it here, or the template could never be applied.
+    const bad = steps.find((s) => s.durationDays > 1 && s.startTime && !s.endTime);
+    if (bad) throw badRequest(`"${bad.title.trim()}" একাধিক দিনের ধাপ — শুরুর সময় দিলে শেষের সময়ও দিন, নয়তো সময় ফাঁকা রাখুন।`);
     return steps.map((s) => ({
         title: s.title.trim(),
         categoryId: s.categoryId,
@@ -58,9 +62,15 @@ export async function applyTemplate(
         if (!input) continue;
         const step = steps[i];
         await loadCategory(tx, courseId, step.categoryId);
-        const startTime = input.startTime !== undefined ? input.startTime : step.startTime ?? null;
-        const endTime = input.endTime !== undefined ? input.endTime : step.endTime ?? null;
+        let startTime = input.startTime !== undefined ? input.startTime : step.startTime ?? null;
+        let endTime = input.endTime !== undefined ? input.endTime : step.endTime ?? null;
         const endDate = input.endDate || (step.durationDays > 1 ? addDaysToKey(input.startDate, step.durationDays - 1) : null);
+        // Templates saved before that check: a multi-day step whose times came
+        // from the template with no end time is applied as all-day, not refused.
+        if (endDate && endDate > input.startDate && startTime && !endTime && input.startTime === undefined) {
+            startTime = null;
+            endTime = null;
+        }
         const range = resolveTimeRange({ startDate: input.startDate, startTime, endDate, endTime });
         const titleTemplate = input.title?.trim() || step.title;
         for (const [batchId, batchName] of batches) {

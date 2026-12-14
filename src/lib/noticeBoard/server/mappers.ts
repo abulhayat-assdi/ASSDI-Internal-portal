@@ -5,18 +5,21 @@ import type {
     NoticePriority, NoticeStatus, SeriesDTO, TemplateStep, TimelineTemplateDTO,
 } from "../types";
 
+/** Assignee / recipient links count only while the user is still active staff. */
+const ACTIVE_STAFF_LINK = { user: { deletedAt: null, role: { in: ["teacher", "admin"] } } } satisfies Prisma.NoticeEventAssigneeWhereInput;
+
 export const eventInclude = {
     category: true,
     batches: { include: { batch: { select: { id: true, name: true } } } },
-    assignees: { include: { user: { select: { id: true, displayName: true } } } },
+    assignees: { where: ACTIVE_STAFF_LINK, include: { user: { select: { id: true, displayName: true } } } },
     attachments: { orderBy: { createdAt: "asc" } },
     minutes: { select: { id: true } },
-    _count: { select: { recipients: true, actionItems: { where: { done: false } } } },
+    _count: { select: { recipients: { where: ACTIVE_STAFF_LINK }, actionItems: { where: { done: false } } } },
 } satisfies Prisma.NoticeEventInclude;
 
 export const eventDetailInclude = {
     ...eventInclude,
-    recipients: { include: { user: { select: { id: true, displayName: true } } } },
+    recipients: { where: ACTIVE_STAFF_LINK, include: { user: { select: { id: true, displayName: true } } } },
     series: true,
     minutes: true,
     actionItems: {

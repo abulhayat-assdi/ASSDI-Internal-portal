@@ -53,8 +53,15 @@ async function guarded(label: string, run: () => Promise<void>): Promise<void> {
     }
 }
 
-/** New program created (or occurrences of a new series: called once with the first occurrence + count). */
-export async function notifyEventCreated(ctx: NotifyContext & { occurrenceCount?: number }): Promise<void> {
+/**
+ * New program created (or occurrences of a new series: called once with the
+ * first occurrence + count). `onlyUserIds`: mail just these recipients (people
+ * added to a program whose email was already on). `resend`: email was switched
+ * off and on again — a new mail, not a duplicate of the first one.
+ */
+export async function notifyEventCreated(
+    ctx: NotifyContext & { occurrenceCount?: number; onlyUserIds?: string[]; resend?: boolean },
+): Promise<void> {
     await guarded("created", async () => {
         const ready = await prepare(ctx, "created");
         if (!ready) return;
@@ -71,8 +78,13 @@ export async function notifyEventCreated(ctx: NotifyContext & { occurrenceCount?
         await sendToRecipients({
             course,
             kind: "created",
-            dedupeKey: noticeDedupeKey("created", event.id, event.sequence),
-            recipients: loaded.recipients,
+            dedupeKey:
+                ctx.onlyUserIds || ctx.resend
+                    ? noticeDedupeKey("created", event.id, event.sequence, Date.now())
+                    : noticeDedupeKey("created", event.id, event.sequence),
+            recipients: ctx.onlyUserIds
+                ? loaded.recipientUsers.filter((r) => ctx.onlyUserIds!.includes(r.userId)).map((r) => r.email)
+                : loaded.recipients,
             ...mail,
             attachments: ics ? [ics] : undefined,
         });
