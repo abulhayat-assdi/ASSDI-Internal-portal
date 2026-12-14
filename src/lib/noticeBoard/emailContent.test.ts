@@ -3,6 +3,7 @@ import {
     actionItemsTable,
     buildCancelledMail,
     buildCreatedMail,
+    buildDeletedMail,
     buildMinutesMail,
     buildReminderMail,
     buildRescheduledMail,
@@ -161,5 +162,22 @@ describe("timeline summary mail", () => {
 
     it("has its own dedupe key kind", () => {
         expect(noticeDedupeKey("timeline", "a", 0, 3)).toBe("notice_timeline:a:0:3");
+    });
+});
+
+describe("deleted mail", () => {
+    it("tells recipients a single deleted program is cancelled", () => {
+        const mail = buildDeletedMail([ev()], common);
+        expect(mail.subject).toBe(`বাতিল: Staff meeting — ${bnRange(ev())}`);
+        expect(mail.html).toContain("আর অনুষ্ঠিত হবে না");
+        expect(mail.html).toContain("Rahim");
+    });
+
+    it("lists every occurrence of a deleted series in one mail", () => {
+        const a = ev({ id: "a", startAt: new Date("2027-01-03T04:00:00Z"), endAt: null });
+        const b = ev({ id: "b", startAt: new Date("2027-01-10T04:00:00Z"), endAt: null });
+        const mail = buildDeletedMail([b, a], common);
+        expect(mail.subject).toBe("বাতিল: Staff meeting — ২টি সেশন");
+        expect(mail.html.indexOf("৩ জানুয়ারি")).toBeLessThan(mail.html.indexOf("১০ জানুয়ারি"));
     });
 });

@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import type { NoticeCategory, Prisma } from "@prisma/client";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
 import { htmlToPlainText } from "../ics";
-import { addDaysToKey, dhakaDateKey, type TimeRange } from "../time";
+import { addDaysToKey, dhakaDateKey, effectiveEnd, type TimeRange } from "../time";
 import type { NoticeEventDTO, UploadedFileDTO } from "../types";
 import type { PendingNotice } from "./dispatch";
 import { conflict, notFound } from "./errors";
@@ -423,6 +423,23 @@ export async function updateEvent(
 }
 
 // ── Delete ──────────────────────────────────────────────────────────────
+
+/** Ids a delete would remove that still matter to recipients (email on, scheduled, not over yet). */
+export async function upcomingMailedTargets(tx: Tx, courseId: string, id: string, series: "this" | "following"): Promise<string[]> {
+    const event = await tx.noticeEvent.findFirst({ where: { id, courseId }, select: { id: true, seriesId: true, startAt: true } });
+    if (!event) return [];
+    const rows = await tx.noticeEvent.findMany({
+        where: {
+            ...(series === "following" && event.seriesId ? { seriesId: event.seriesId, startAt: { gte: event.startAt } } : { id: event.id }),
+            courseId,
+            emailEnabled: true,
+            status: "scheduled",
+        },
+        select: { id: true, startAt: true, endAt: true, allDay: true },
+    });
+    const now = new Date();
+    return rows.filter((r) => effectiveEnd(r) > now).map((r) => r.id);
+}
 
 /** Deletes one event (or it and the following ones of its series). Returns stored paths to unlink. */
 export async function deleteEvent(tx: Tx, courseId: string, id: string, series: "this" | "following"): Promise<string[]> {

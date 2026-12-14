@@ -40,7 +40,7 @@ export interface BuiltMail {
     html: string;
 }
 
-export type NoticeMailKind = "created" | "rescheduled" | "cancelled" | "minutes" | "reminder" | "timeline";
+export type NoticeMailKind = "created" | "rescheduled" | "cancelled" | "minutes" | "reminder" | "timeline" | "deleted";
 
 const FOOTER = "আপনি এই প্রোগ্রামের প্রাপক হিসেবে এই বার্তাটি পেয়েছেন।";
 
@@ -166,7 +166,7 @@ function byLine(actorName?: string): string {
 export function buildCreatedMail(event: MailEvent, common: Common & { occurrenceCount?: number }): BuiltMail {
     const repeat =
         common.occurrenceCount && common.occurrenceCount > 1
-            ? p(`এটি একটি পুনরাবৃত্ত প্রোগ্রাম — মোট ${toBnDigits(common.occurrenceCount)}টি সেশন। নিচে প্রথম সেশনের সময় দেওয়া হলো।`)
+            ? p(`এটি একটি পুনরাবৃত্ত প্রোগ্রাম — মোট ${toBnDigits(common.occurrenceCount)}টি সেশন। নিচে প্রথম সেশনের সময় দেওয়া হলো; সব সেশন একসাথে ক্যালেন্ডারে নিতে সংযুক্ত "all-sessions.ics" খুলুন।`)
             : "";
     return {
         subject: `${urgentPrefix(event)}নতুন প্রোগ্রাম: ${event.title} — ${bnRange(event)}`,
@@ -306,6 +306,40 @@ export function buildTimelineSummaryMail(
     };
 }
 
+/**
+ * Programs deleted from the board while still upcoming (one, or several
+ * occurrences of a series): for recipients they are cancelled.
+ */
+export function buildDeletedMail(events: MailEvent[], common: Common): BuiltMail {
+    const sorted = [...events].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    const by = common.actorName?.trim() ? p(`মুছেছেন: ${common.actorName.trim()}`) : "";
+    const note = p("এই প্রোগ্রাম আর অনুষ্ঠিত হবে না — নোটিশ বোর্ড থেকে মুছে ফেলা হয়েছে। সংযুক্ত ক্যালেন্ডার ফাইল খুললে আপনার ক্যালেন্ডার থেকেও সরে যাবে।");
+    if (sorted.length === 1) {
+        const event = sorted[0];
+        return {
+            subject: `বাতিল: ${event.title} — ${bnRange(event)}`,
+            html: wrap(common, `বাতিল: ${event.title}`, note + eventDetailsHtml(event) + by),
+        };
+    }
+    const rows = sorted
+        .map(
+            (e) =>
+                `<tr><td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;font-size:13px;"><strong>${escapeHtml(e.title)}</strong></td>` +
+                `<td style="padding:6px 10px;border-bottom:1px solid #f1f5f9;font-size:13px;">${escapeHtml(bnWhen(e))}</td></tr>`,
+        )
+        .join("");
+    const titles = [...new Set(sorted.map((e) => e.title))];
+    const head = titles.length === 1 ? titles[0] : `${toBnDigits(sorted.length)}টি প্রোগ্রাম`;
+    return {
+        subject: `বাতিল: ${head} — ${toBnDigits(sorted.length)}টি সেশন`,
+        html: wrap(
+            common,
+            `বাতিল: ${head}`,
+            note + `<table style="border-collapse:collapse;width:100%;margin:0 0 16px;">${rows}</table>` + by,
+        ),
+    };
+}
+
 /** EmailLog kind per mail. */
 export const NOTICE_MAIL_LOG_KIND: Record<NoticeMailKind, string> = {
     created: "notice_created",
@@ -314,6 +348,7 @@ export const NOTICE_MAIL_LOG_KIND: Record<NoticeMailKind, string> = {
     minutes: "notice_minutes",
     reminder: "notice_reminder",
     timeline: "notice_timeline",
+    deleted: "notice_deleted",
 };
 
 /**

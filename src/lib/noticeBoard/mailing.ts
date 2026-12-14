@@ -5,7 +5,7 @@ import { isFeatureEnabled } from "@/lib/features";
 import { isMailConfigured, sendMail, type MailAttachment } from "@/lib/mailer";
 import { EMAIL_NOTIFICATIONS_FEATURE } from "@/lib/notifications";
 import { portalUrl } from "@/lib/emailAlerts/common";
-import { buildIcs } from "./ics";
+import { buildIcs, buildIcsBundle } from "./ics";
 import { htmlToText, NOTICE_MAIL_LOG_KIND, type MailEvent, type MailMinutes, type NoticeMailKind } from "./emailContent";
 
 /**
@@ -246,5 +246,43 @@ export async function sendToRecipients(opts: {
     } catch (e) {
         console.error(`[notice-board] ${logKind} ${dedupeKey} error:`, e instanceof Error ? e.message : e);
         return { status: "failed", sent: 0, failed: recipients.length };
+    }
+}
+
+/**
+ * Every upcoming session of the event's series (from this one on) in one
+ * importable .ics, so a recurring meeting lands in the calendar in full — the
+ * invite .ics itself only covers the first session. Null when not a series.
+ */
+export async function seriesBundleAttachment(course: MailCourse, eventId: string, organizerName?: string): Promise<MailAttachment | null> {
+    try {
+        const rows = await withCourseContext({ courseId: course.id, isSuperAdmin: false }, async (tx) => {
+            const first = await tx.noticeEvent.findFirst({ where: { id: eventId, courseId: course.id }, select: { seriesId: true, startAt: true } });
+            if (!first?.seriesId) return [];
+            return tx.noticeEvent.findMany({
+                where: { courseId: course.id, seriesId: first.seriesId, status: "scheduled", startAt: { gte: first.startAt } },
+                orderBy: { startAt: "asc" },
+                select: { id: true, title: true, description: true, location: true, onlineLink: true, startAt: true, endAt: true, allDay: true, sequence: true },
+            });
+        });
+        if (rows.length < 2) return null;
+        const content = buildIcsBundle(
+            rows.map((r) => ({
+                uid: `${r.id}@notice-board`,
+                sequence: r.sequence,
+                title: r.title,
+                description: htmlToText(r.description),
+                location: [r.location.trim(), r.onlineLink.trim()].filter(Boolean).join(" — "),
+                url: eventUrl(course, r.id),
+                startAt: r.startAt,
+                endAt: r.endAt,
+                allDay: r.allDay,
+                organizerName: organizerName || course.name,
+            })),
+        );
+        return { filename: "all-sessions.ics", content, contentType: "text/calendar; charset=utf-8; method=PUBLISH" };
+    } catch (error) {
+        console.error("[notice-board] series ics failed:", error instanceof Error ? error.message : error);
+        return null;
     }
 }

@@ -48,7 +48,9 @@ export function leaveMinutes(w: LeaveWindow): number | null {
     // No end time means "through the end of that day".
     const start = toMinutes(w.startDate, w.startTime, 0);
     const end = toMinutes(w.endDate, w.endTime, MINUTES_PER_DAY);
-    if (start === null || end === null || end < start) return null;
+    // An empty window counts as reversed too: a date-only end day before the
+    // start day ends exactly at the start ("through the end of the 21st" = 22nd 00:00).
+    if (start === null || end === null || end <= start) return null;
     return end - start;
 }
 

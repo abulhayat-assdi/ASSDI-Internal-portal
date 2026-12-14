@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIcs, escapeIcsText, foldIcsLine, htmlToPlainText } from "./ics";
+import { buildIcsBundle, buildIcs, escapeIcsText, foldIcsLine, htmlToPlainText } from "./ics";
 import { fromDhaka } from "./time";
 
 const now = new Date("2026-12-13T10:00:00.000Z");
@@ -84,5 +84,21 @@ describe("helpers", () => {
     it("htmlToPlainText", () => {
         expect(htmlToPlainText("<p>Hello &amp; welcome</p><ul><li>one</li><li>two</li></ul>")).toBe("Hello & welcome\n• one\n• two");
         expect(htmlToPlainText(null)).toBe("");
+    });
+});
+
+describe("buildIcsBundle", () => {
+    it("puts every session in one PUBLISH calendar, each with its own UID", () => {
+        const base = { sequence: 0, title: "Weekly", description: "", location: "", url: "", endAt: null, allDay: false };
+        const ics = buildIcsBundle([
+            { ...base, uid: "a@notice-board", startAt: new Date("2027-01-03T04:00:00Z") },
+            { ...base, uid: "b@notice-board", startAt: new Date("2027-01-10T04:00:00Z") },
+        ]);
+        expect(ics.match(/BEGIN:VCALENDAR/g)).toHaveLength(1);
+        expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+        expect(ics).toContain("METHOD:PUBLISH");
+        expect(ics).toContain("UID:a@notice-board");
+        expect(ics).toContain("UID:b@notice-board");
+        expect(ics).toContain("DTSTART:20270110T040000Z");
     });
 });

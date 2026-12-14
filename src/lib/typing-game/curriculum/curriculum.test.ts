@@ -68,7 +68,8 @@ describe("Foundation level", () => {
         for (const ch of s.text) expect(allowed.has(ch), `${lesson.id} uses "${ch}"`).toBe(true);
       }
     }
-  });
+    // Builds every screen of every level: ~2 s alone, over 5 s when the full suite runs in parallel.
+  }, 30_000);
 
   it("screens are deterministic per lesson", () => {
     expect(buildScreens(lessons[3], bank)).toEqual(buildScreens(lessons[3], bank));

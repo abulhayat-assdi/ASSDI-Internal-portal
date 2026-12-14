@@ -4,12 +4,13 @@ import { withCourseContext } from "@/lib/db";
 import {
     buildCancelledMail,
     buildCreatedMail,
+    buildDeletedMail,
     buildMinutesMail,
     buildRescheduledMail,
     buildTimelineSummaryMail,
     noticeDedupeKey,
 } from "./emailContent";
-import { boardUrl, eventUrl, icsAttachment, loadEvent, loadMailCourse, sendToRecipients, type LoadedEvent, type MailCourse } from "./mailing";
+import { boardUrl, eventUrl, seriesBundleAttachment, icsAttachment, loadEvent, loadMailCourse, sendToRecipients, type LoadedEvent, type MailCourse } from "./mailing";
 
 /**
  * Notice board emails. Called by the API routes AFTER their transaction
@@ -75,6 +76,8 @@ export async function notifyEventCreated(
             occurrenceCount: ctx.occurrenceCount,
         });
         const ics = icsAttachment(course, event, "REQUEST", ctx.actorName);
+        const bundle = ctx.occurrenceCount && ctx.occurrenceCount > 1 ? await seriesBundleAttachment(course, event.id, ctx.actorName) : null;
+        const attachments = [ics, bundle].filter((a): a is NonNullable<typeof a> => Boolean(a));
         await sendToRecipients({
             course,
             kind: "created",
@@ -86,7 +89,7 @@ export async function notifyEventCreated(
                 ? loaded.recipientUsers.filter((r) => ctx.onlyUserIds!.includes(r.userId)).map((r) => r.email)
                 : loaded.recipients,
             ...mail,
-            attachments: ics ? [ics] : undefined,
+            attachments: attachments.length ? attachments : undefined,
         });
     });
 }
@@ -219,5 +222,45 @@ export async function notifyTimelineCreated(ctx: {
             ...mail,
             attachments: attachments.length ? attachments : undefined,
         });
+    });
+}
+
+/**
+ * Programs deleted while still upcoming. `snapshots` are loaded BEFORE the
+ * delete (loadEvent cannot see them afterwards). Each recipient gets one mail
+ * listing the programs they were on, with a CANCEL .ics per program so the
+ * calendar entries go away too.
+ */
+export async function notifyEventsDeleted(ctx: { courseId: string; actorName: string; snapshots: LoadedEvent[] }): Promise<void> {
+    await guarded("deleted", async () => {
+        const live = ctx.snapshots.filter((s) => s.emailEnabled && s.event.status === "scheduled" && s.recipients.length);
+        if (!live.length) return;
+        const course = await loadMailCourse(ctx.courseId);
+        if (!course) return;
+        // Group recipients by the exact set of programs they were on (normally one group).
+        const groups = new Map<string, { events: LoadedEvent[]; emails: string[] }>();
+        const byEmail = new Map<string, LoadedEvent[]>();
+        for (const s of live) for (const email of s.recipients) byEmail.set(email, [...(byEmail.get(email) ?? []), s]);
+        for (const [email, list] of byEmail) {
+            const key = list.map((l) => l.event.id).sort().join(",");
+            const g = groups.get(key) ?? { events: list, emails: [] };
+            g.emails.push(email);
+            groups.set(key, g);
+        }
+        for (const g of groups.values()) {
+            const events = g.events.map((l) => l.event).sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+            const mail = buildDeletedMail(events, { courseName: course.name, eventUrl: boardUrl(course), actorName: ctx.actorName });
+            const attachments = events
+                .map((e, i) => icsAttachment(course, { ...e, sequence: e.sequence + 1 }, "CANCEL", ctx.actorName, events.length > 1 ? `cancel-${i + 1}.ics` : "cancel.ics"))
+                .filter((a): a is NonNullable<typeof a> => Boolean(a));
+            await sendToRecipients({
+                course,
+                kind: "deleted",
+                dedupeKey: noticeDedupeKey("deleted", events[0].id, events[0].sequence, events.length),
+                recipients: g.emails,
+                ...mail,
+                attachments: attachments.length ? attachments : undefined,
+            });
+        }
     });
 }

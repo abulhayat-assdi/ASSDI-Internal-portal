@@ -98,13 +98,8 @@ export function htmlToPlainText(html: string | null | undefined): string {
         .trim();
 }
 
-export function buildIcs(input: IcsEventInput): string {
+function veventLines(input: IcsEventInput): string[] {
     const lines: string[] = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//ASM Portal//Notice Board//BN",
-        "CALSCALE:GREGORIAN",
-        `METHOD:${input.method}`,
         "BEGIN:VEVENT",
         `UID:${input.uid}`,
         `SEQUENCE:${Math.max(0, Math.floor(input.sequence))}`,
@@ -132,7 +127,32 @@ export function buildIcs(input: IcsEventInput): string {
         lines.push(`ORGANIZER${cn}:mailto:${email}`);
     }
     lines.push(`STATUS:${input.method === "CANCEL" ? "CANCELLED" : "CONFIRMED"}`);
-    lines.push("TRANSP:OPAQUE", "END:VEVENT", "END:VCALENDAR");
+    lines.push("TRANSP:OPAQUE", "END:VEVENT");
+    return lines;
+}
 
+function calendar(method: IcsMethod, events: string[][]): string {
+    const lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ASM Portal//Notice Board//BN",
+        "CALSCALE:GREGORIAN",
+        `METHOD:${method}`,
+        ...events.flat(),
+        "END:VCALENDAR",
+    ];
     return lines.map(foldIcsLine).join("\r\n") + "\r\n";
+}
+
+export function buildIcs(input: IcsEventInput): string {
+    return calendar(input.method, [veventLines(input)]);
+}
+
+/**
+ * Several programs in one importable file (METHOD:PUBLISH) — e.g. every session
+ * of a recurring meeting. Each keeps its own UID, so later per-session
+ * REQUEST/CANCEL mails still update the right calendar entry.
+ */
+export function buildIcsBundle(inputs: Omit<IcsEventInput, "method">[]): string {
+    return calendar("PUBLISH", inputs.map((i) => veventLines({ ...i, method: "PUBLISH" })));
 }
