@@ -45,3 +45,14 @@ describe("bnRange", () => {
             .toBe("২০ ডিসেম্বর, সকাল ১০:০০ – দুপুর ১:০০");
     });
 });
+
+describe("English formatting", () => {
+    it("formats ranges and phases in English", async () => {
+        const { enRange, enPhaseLabel } = await import("./time");
+        expect(enRange({ startAt: fromDhaka("2026-12-10"), endAt: fromDhaka("2026-12-17"), allDay: true })).toBe("10 Dec – 17 Dec");
+        expect(enRange({ startAt: fromDhaka("2026-12-20", "10:00"), endAt: fromDhaka("2026-12-20", "13:00"), allDay: false })).toBe("20 Dec, 10:00 AM – 1:00 PM");
+        expect(enRange({ startAt: fromDhaka("2026-12-20", "00:30"), endAt: null, allDay: false })).toBe("20 Dec, 12:30 AM");
+        expect(enPhaseLabel({ phase: "upcoming", daysUntilStart: 7, daysLeft: null })).toBe("In 7 days");
+        expect(enPhaseLabel({ phase: "ongoing", daysUntilStart: null, daysLeft: 1 })).toBe("Ongoing · 1 day left");
+    });
+});

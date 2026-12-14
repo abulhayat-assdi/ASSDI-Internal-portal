@@ -38,6 +38,8 @@
  * Errors: { error: string } with a Bangla, user-facing message; 400 validation, 403 forbidden, 404, 409 conflict.
  */
 
+import type { NoticeKind } from "./kinds";
+
 export type NoticePriority = "normal" | "important" | "urgent";
 export type NoticeStatus = "scheduled" | "completed" | "cancelled";
 export type NoticeScope = "upcoming" | "ongoing" | "finished" | "all";
@@ -48,6 +50,9 @@ export interface NoticeCategoryDTO {
     color: string;
     icon: string;
     sortOrder: number;
+    /** Form type — decides the program's fields (src/lib/noticeBoard/kinds.ts). */
+    kind: NoticeKind;
+    /** Same as kind === "meeting" (Complete / Cancel / minutes). */
     isMeeting: boolean;
     isSystem: boolean;
     archived: boolean;
@@ -57,7 +62,7 @@ export interface CategoryInput {
     name: string;
     color: string;
     icon: string;
-    isMeeting?: boolean;
+    kind?: NoticeKind;
 }
 
 export interface StaffDTO {

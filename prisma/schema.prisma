@@ -1014,7 +1014,10 @@ model NoticeCategory {
   color     String   @default("#16a34a")
   icon      String   @default("📌")
   sortOrder Int      @default(0) @map("sort_order")
-  /// Meeting-type category: programs get Complete / Cancel / Adjust + minutes.
+  /// Form type — decides which fields a program of this category has
+  /// (src/lib/noticeBoard/kinds.ts): application | meeting | exam | event | result | holiday | notice.
+  kind      String   @default("event")
+  /// Meeting-type category: programs get Complete / Cancel / Adjust + minutes. Always kind === "meeting".
   isMeeting Boolean  @default(false) @map("is_meeting")
   /// Seeded default (cannot be deleted, only archived).
   isSystem  Boolean  @default(false) @map("is_system")

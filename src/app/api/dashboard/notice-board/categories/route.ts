@@ -38,7 +38,8 @@ export async function POST(req: NextRequest) {
                     name: body.name,
                     color: body.color,
                     icon: body.icon,
-                    isMeeting: Boolean(body.isMeeting),
+                    kind: body.kind ?? "event",
+                    isMeeting: body.kind === "meeting",
                     sortOrder: (last._max.sortOrder ?? 0) + 10,
                 },
             });

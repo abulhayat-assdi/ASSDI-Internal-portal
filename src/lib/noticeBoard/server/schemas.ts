@@ -1,4 +1,5 @@
 /** Request body schemas (zod). Messages are Bangla and shown to the user. */
+import { NOTICE_KINDS } from "../kinds";
 import { z } from "zod";
 import { badRequest } from "./errors";
 
@@ -92,7 +93,8 @@ export const categorySchema = z.object({
     name: z.string().trim().min(1, { message: "ক্যাটাগরির নাম দিন।" }).max(60, { message: "নাম অনেক বড়।" }),
     color: hexColor,
     icon: z.string().trim().min(1).max(16),
-    isMeeting: z.boolean().optional(),
+    /** Form type (src/lib/noticeBoard/kinds.ts). isMeeting is derived from it. */
+    kind: z.enum(NOTICE_KINDS).optional(),
 });
 export const categoryPatchSchema = categorySchema.partial().extend({ archived: z.boolean().optional() });
 export const reorderSchema = z.object({ ids: z.array(id).min(1).max(200) });

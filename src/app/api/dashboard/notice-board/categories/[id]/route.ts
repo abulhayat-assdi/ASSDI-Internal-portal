@@ -7,7 +7,7 @@ import { categoryPatchSchema, parseBody } from "@/lib/noticeBoard/server/schemas
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** PATCH name/color/icon/isMeeting/archived. Categories are never deleted (events reference them). */
+/** PATCH name/color/icon/kind/archived. Categories are never deleted (events reference them). */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const user = await requireBoardSession(req, "manage");
@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
                     ...(body.name !== undefined ? { name: body.name } : {}),
                     ...(body.color !== undefined ? { color: body.color } : {}),
                     ...(body.icon !== undefined ? { icon: body.icon } : {}),
-                    ...(body.isMeeting !== undefined ? { isMeeting: body.isMeeting } : {}),
+                    ...(body.kind !== undefined ? { kind: body.kind, isMeeting: body.kind === "meeting" } : {}),
                     ...(body.archived !== undefined ? { archived: body.archived } : {}),
                 },
             });
