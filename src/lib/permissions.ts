@@ -54,7 +54,8 @@ export type PermissionKey =
     | "admin_cv"
     | "admin_batch_forms"
     | "admin_branding"
-    | "admin_user_management";
+    | "admin_user_management"
+    | "notice_board_manage";
 
 export type PermissionGroup = "teacher" | "management" | "admin" | "system";
 
@@ -115,6 +116,9 @@ export const PERMISSION_META: Record<PermissionKey, PermissionMeta> = {
     admin_batch_forms: { label: "Batch Forms", path: "/dashboard/admin/batch-forms", group: "admin", icon: "🧾" },
     admin_branding: { label: "Branding & Settings", path: "/dashboard/settings/branding", group: "admin", icon: "🎨" },
     admin_user_management: { label: "User Management", path: "/dashboard/admin/user-management", group: "admin", icon: "🧑‍💼" },
+    // Viewing /dashboard/notice-board is open to all staff (OPEN_DASHBOARD_PATHS);
+    // this key gates every write and the /manage page (categories, templates).
+    notice_board_manage: { label: "Notice Board (Edit)", path: "/dashboard/notice-board/manage", group: "admin", icon: "📋" },
 };
 
 // ------------------------------------------------------------
@@ -131,6 +135,7 @@ export const PERMISSION_META: Record<PermissionKey, PermissionMeta> = {
 const OPEN_DASHBOARD_PATHS: { path: string; exact?: boolean }[] = [
     { path: "/dashboard", exact: true },           // landing page
     { path: "/dashboard/leave-status" },           // "Who's on Leave" — everyone on staff
+    { path: "/dashboard/notice-board" },           // staff notice board — everyone on staff views; writes need notice_board_manage
     { path: "/dashboard/typing-game/super-admin" }, // has its own super-admin guard (layout)
 ];
 
@@ -202,7 +207,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: PermissionKey[] = [
     "admin_attendance", "admin_teacher_class_report", "teacher_attendance",
     "admin_routine", "reports", "access_management",
     "admin_competitions", "admin_cv", "admin_batch_forms", "admin_branding",
-    "admin_user_management", "typing_game_learn",
+    "admin_user_management", "typing_game_learn", "notice_board_manage",
 ];
 
 // Teacher-feature permissions added to admin when "Include teacher features" is checked

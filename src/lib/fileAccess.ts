@@ -105,6 +105,17 @@ export async function authorizeFileRead(
 
     if (!user) return { allowed: false, status: 401 };
 
+    // Staff notice board files: staff of that course only (normally served via its attachments API).
+    if (normalizedPath.startsWith("notice-board/") || normalizedPath.startsWith("uploads/notice-board/")) {
+        const role = (user.role || "").toLowerCase();
+        if (role === "super_admin") return { allowed: true, isPublic: false };
+        const courseSegment = normalizedPath.replace(/^uploads\//, "").split("/")[1];
+        const isStaff = role === "admin" || role === "teacher";
+        return isStaff && user.courseId && courseSegment === user.courseId
+            ? { allowed: true, isPublic: false }
+            : { allowed: false, status: 403 };
+    }
+
     const ownerId = ownerIdFor(normalizedPath);
     if (!ownerId) return { allowed: true, isPublic: false };
 

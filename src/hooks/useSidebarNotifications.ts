@@ -38,6 +38,7 @@ export function useSidebarNotifications() {
                     "/dashboard/admin/contact-messages",
                     "/dashboard/messages",
                     "/dashboard/leave-status",
+                    "/dashboard/notice-board",
                     "/student-dashboard/library"
                 ];
                 

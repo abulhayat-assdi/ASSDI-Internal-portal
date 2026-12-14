@@ -225,6 +225,10 @@ model Course {
   attendanceRecords        AttendanceRecord[]
   attendanceCorrections    AttendanceCorrectionRequest[]
   notices                  Notice[]
+  noticeCategories         NoticeCategory[]
+  noticeEvents             NoticeEvent[]
+  noticeSeries             NoticeSeries[]
+  batchTimelineTemplates   BatchTimelineTemplate[]
   studentNotices           StudentNotice[]
   homeworkSubmissions      HomeworkSubmission[]
   homeworkAssignments      HomeworkAssignment[]
@@ -616,6 +620,9 @@ model User {
   deployAfterBatchEnd Boolean @default(false) @map("deploy_after_batch_end")
 
   course              Course?              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  noticeAssignments   NoticeEventAssignee[]
+  noticeRecipients    NoticeEventRecipient[]
+  meetingActionItems  MeetingActionItem[]
   passwordResetTokens PasswordResetToken[]
   activityLogs        ActivityLog[]
   chatMessages        ChatMessage[]
@@ -786,6 +793,7 @@ model Batch {
   attendanceSessions AttendanceSession[]
   teacherClassLogs   TeacherClassLog[]
   feedback           Feedback[]
+  noticeEventBatches NoticeEventBatch[]
 
   @@unique([courseId, name])
   @@index([status])
@@ -988,6 +996,253 @@ model Notice {
   @@index([createdAt])
   @@index([courseId])
   @@map("notices")
+}
+
+// ============================================================
+// STAFF NOTICE BOARD / PROGRAM SCHEDULE
+// Staff-only (teachers + admins). Viewing is open to every staff member;
+// editing needs the notice_board_manage permission. Legacy `notices` rows are
+// copied in as the "সাধারণ নোটিশ" category (legacyNoticeId).
+// Times are absolute instants (UTC); all-day programs store Asia/Dhaka
+// midnight of their start/end day — see src/lib/noticeBoard/time.ts.
+// ============================================================
+
+model NoticeCategory {
+  id        String   @id @default(uuid())
+  courseId  String   @map("course_id")
+  name      String
+  color     String   @default("#16a34a")
+  icon      String   @default("📌")
+  sortOrder Int      @default(0) @map("sort_order")
+  /// Meeting-type category: programs get Complete / Cancel / Adjust + minutes.
+  isMeeting Boolean  @default(false) @map("is_meeting")
+  /// Seeded default (cannot be deleted, only archived).
+  isSystem  Boolean  @default(false) @map("is_system")
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  course Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  events NoticeEvent[]
+
+  @@unique([courseId, name])
+  @@index([courseId, archived, sortOrder])
+  @@map("notice_categories")
+}
+
+model NoticeEvent {
+  id             String    @id @default(uuid())
+  courseId       String    @map("course_id")
+  categoryId     String    @map("category_id")
+  title          String
+  /// Rich text (HTML from RichTextEditor), sanitized on write.
+  description    String    @default("")
+  startAt        DateTime  @map("start_at")
+  endAt          DateTime? @map("end_at")
+  allDay         Boolean   @default(false) @map("all_day")
+  location       String    @default("")
+  onlineLink     String    @default("") @map("online_link")
+  /// normal | important | urgent
+  priority       String    @default("normal")
+  pinned         Boolean   @default(false)
+  /// scheduled | completed | cancelled (complete/cancel only for meeting categories)
+  status         String    @default("scheduled")
+  cancelReason   String?   @map("cancel_reason")
+  cancelledAt    DateTime? @map("cancelled_at")
+  completedAt    DateTime? @map("completed_at")
+  /// Per-notice switch: false → no email of any kind for this program.
+  emailEnabled   Boolean   @default(false) @map("email_enabled")
+  /// Set when the 1-hour-before reminder went out; cleared when the time changes.
+  reminderSentAt DateTime? @map("reminder_sent_at")
+  /// Bumped on every time change; part of reminder/.ics dedupe keys.
+  sequence       Int       @default(0)
+  seriesId       String?   @map("series_id")
+  legacyNoticeId String?   @unique @map("legacy_notice_id")
+  createdById    String?   @map("created_by_id")
+  createdByName  String    @default("") @map("created_by_name")
+  updatedById    String?   @map("updated_by_id")
+  updatedByName  String    @default("") @map("updated_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  course      Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  category    NoticeCategory          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  series      NoticeSeries?           @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  batches     NoticeEventBatch[]
+  assignees   NoticeEventAssignee[]
+  recipients  NoticeEventRecipient[]
+  attachments NoticeEventAttachment[]
+  history     NoticeEventHistory[]
+  minutes     MeetingMinutes?
+  actionItems MeetingActionItem[]
+
+  @@index([courseId, startAt])
+  @@index([courseId, status])
+  @@index([categoryId])
+  @@index([seriesId])
+  @@index([emailEnabled, reminderSentAt, startAt])
+  @@map("notice_events")
+}
+
+model NoticeEventBatch {
+  id       String @id @default(uuid())
+  courseId String @map("course_id")
+  eventId  String @map("event_id")
+  batchId  String @map("batch_id")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  batch Batch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, batchId])
+  @@index([courseId, batchId])
+  @@map("notice_event_batches")
+}
+
+model NoticeEventAssignee {
+  id       String @id @default(uuid())
+  courseId String @map("course_id")
+  eventId  String @map("event_id")
+  userId   String @map("user_id")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([courseId, userId])
+  @@map("notice_event_assignees")
+}
+
+/// Email recipients of one program (only meaningful when emailEnabled).
+model NoticeEventRecipient {
+  id       String @id @default(uuid())
+  courseId String @map("course_id")
+  eventId  String @map("event_id")
+  userId   String @map("user_id")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([courseId, userId])
+  @@map("notice_event_recipients")
+}
+
+model NoticeEventAttachment {
+  id           String   @id @default(uuid())
+  courseId     String   @map("course_id")
+  eventId      String   @map("event_id")
+  fileName     String   @map("file_name")
+  /// Normalized storage path (see src/lib/fileAccess.ts), under notice-board/<courseId>/.
+  storedPath   String   @map("stored_path")
+  mimeType     String   @default("") @map("mime_type")
+  size         Int      @default(0)
+  uploadedById String?  @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@index([courseId])
+  @@map("notice_event_attachments")
+}
+
+/// Recurrence rule. Occurrences are materialized as NoticeEvent rows (seriesId)
+/// so each can be adjusted / completed / cancelled on its own.
+model NoticeSeries {
+  id        String   @id @default(uuid())
+  courseId  String   @map("course_id")
+  /// weekly | monthly
+  frequency String
+  /// Every N weeks / months.
+  interval  Int      @default(1)
+  /// weekly: 0=Sun … 6=Sat
+  weekdays  Int[]    @default([])
+  /// monthly: day of month 1–31 (clamped to month length)
+  monthDay  Int?     @map("month_day")
+  untilDate DateTime @map("until_date") @db.Date
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  course Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  events NoticeEvent[]
+
+  @@index([courseId])
+  @@map("notice_series")
+}
+
+model NoticeEventHistory {
+  id        String   @id @default(uuid())
+  courseId  String   @map("course_id")
+  eventId   String   @map("event_id")
+  /// created | updated | rescheduled | cancelled | completed | reopened | pinned | unpinned | minutes
+  action    String
+  /// { field: { from, to } } plus free-form extras (e.g. reason)
+  changes   Json     @default("{}")
+  actorId   String?  @map("actor_id")
+  actorName String   @default("") @map("actor_name")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@index([courseId])
+  @@map("notice_event_history")
+}
+
+model MeetingMinutes {
+  id             String    @id @default(uuid())
+  courseId       String    @map("course_id")
+  eventId        String    @unique @map("event_id")
+  discussion     String    @default("")
+  decisions      String    @default("")
+  recordedById   String?   @map("recorded_by_id")
+  recordedByName String    @default("") @map("recorded_by_name")
+  emailedAt      DateTime? @map("emailed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  event NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@map("meeting_minutes")
+}
+
+model MeetingActionItem {
+  id         String    @id @default(uuid())
+  courseId   String    @map("course_id")
+  eventId    String    @map("event_id")
+  task       String
+  assigneeId String?   @map("assignee_id")
+  dueDate    DateTime? @map("due_date") @db.Date
+  done       Boolean   @default(false)
+  doneAt     DateTime? @map("done_at")
+  doneById   String?   @map("done_by_id")
+  sortOrder  Int       @default(0) @map("sort_order")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  event    NoticeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  assignee User?       @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([courseId, assigneeId, done])
+  @@map("meeting_action_items")
+}
+
+/// Batch timeline template: ordered steps (application → exam → viva → …).
+/// steps: [{ title, categoryId, durationDays, startTime?, endTime? }]
+model BatchTimelineTemplate {
+  id        String   @id @default(uuid())
+  courseId  String   @map("course_id")
+  name      String
+  steps     Json     @default("[]")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, name])
+  @@map("batch_timeline_templates")
 }
 
 model StudentNotice {

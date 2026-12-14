@@ -261,7 +261,7 @@ export default function AdminPage() {
                                 </div>
                                 <div>
                                     <p className="text-3xl font-bold text-[#1f2937]">{loading ? "..." : stats.totalNotices}</p>
-                                    <p className="text-sm text-[#6b7280] mt-1">Total Notices</p>
+                                    <a href="/dashboard/notice-board" className="text-sm text-[#6b7280] mt-1 block hover:text-[#059669] hover:underline">Notice Board Programs →</a>
                                 </div>
                             </div>
                         </CardBody>

@@ -20,6 +20,7 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000; // hourly; the tick decides if it is d
 const RUN_AT_HOUR = 7; // local time — a morning digest, not a 3am one
 const AUTO_CHECKOUT_HOUR = 23; // Asia/Dhaka — forgotten field sessions close at 23:00
 const AUTO_CHECKOUT_CHECK_MS = 5 * 60 * 1000;
+const NOTICE_REMINDER_CHECK_MS = 10 * 60 * 1000; // notice board "starts in 1 hour" emails
 
 export async function register() {
     if (process.env.NEXT_RUNTIME !== 'nodejs') return;
@@ -40,6 +41,7 @@ export async function register() {
     const emailAlertsUrl = `http://127.0.0.1:${port}/api/cron/email-alerts`;
     const autoCheckoutUrl = `http://127.0.0.1:${port}/api/cron/incubation-auto-checkout`;
     const libraryRemindersUrl = `http://127.0.0.1:${port}/api/cron/library-reminders`;
+    const noticeRemindersUrl = `http://127.0.0.1:${port}/api/cron/notice-board-reminders`;
 
     let lastRunDate: string | null = null;
 
@@ -150,6 +152,26 @@ export async function register() {
     const autoCheckoutTimer = setInterval(() => void autoCheckoutTick(), AUTO_CHECKOUT_CHECK_MS);
     autoCheckoutTimer.unref?.();
 
+    // Notice board: "starts in 1 hour" reminders. Every 10 minutes, not tied to
+    // the daily loop; a run still in progress is never overlapped.
+    let noticeRemindersRunning = false;
+    const noticeReminderTick = async () => {
+        if (noticeRemindersRunning) return;
+        noticeRemindersRunning = true;
+        try {
+            const res = await fetch(noticeRemindersUrl, { method: 'POST', headers: { 'x-cron-secret': secret } });
+            const body = res.ok ? ((await res.json()) as { due: number; sent: number; failed: number }) : null;
+            if (!body) console.error(`[cron] notice board reminders returned ${res.status}`);
+            else if (body.due) console.info(`[cron] notice board reminders: ${body.due} program(s), ${body.sent} sent, ${body.failed} failed`);
+        } catch (error) {
+            console.error('[cron] notice board reminders failed:', error instanceof Error ? error.message : error);
+        } finally {
+            noticeRemindersRunning = false;
+        }
+    };
+    const noticeReminderTimer = setInterval(() => void noticeReminderTick(), NOTICE_REMINDER_CHECK_MS);
+    noticeReminderTimer.unref?.();
+
     const timer = setInterval(() => {
         void tick();
         void reminderTick();
@@ -161,8 +183,9 @@ export async function register() {
         void tick();
         void reminderTick();
         void autoCheckoutTick();
+        void noticeReminderTick();
     }, 60_000);
     first.unref?.();
 
-    console.info('[cron] internal scheduler started (attendance alerts, deployment cleanup, incubation retention, incubation reminders + email alerts + library reminders at 07:00 Asia/Dhaka, field auto checkout at 23:00 Asia/Dhaka)');
+    console.info('[cron] internal scheduler started (attendance alerts, deployment cleanup, incubation retention, incubation reminders + email alerts + library reminders at 07:00 Asia/Dhaka, field auto checkout at 23:00 Asia/Dhaka, notice board reminders every 10 min)');
 }
