@@ -11,6 +11,11 @@ export const runtime = "nodejs";
  * Public in middleware (like the pronunciation launcher) so a signed-out
  * browser is sent to the login page; the session is checked here.
  *
+ * Repeat visits open quickly: the first answer sends the browser to the leave
+ * portal with the account id only; if that browser is already logged in as
+ * that account it goes straight in, otherwise it comes back here with fresh=1
+ * and gets a one-time token as usual.
+ *
  * to=display: staff land on the leave portal's live gate display (who is outside,
  * on leave, late) instead of their home page. Ignored for students.
  *
@@ -21,9 +26,10 @@ export async function GET(req: NextRequest) {
     const asStaff = req.nextUrl.searchParams.get("as") === "staff";
     const embedded = req.nextUrl.searchParams.get("embed") === "1";
     const target = req.nextUrl.searchParams.get("to") === "display" ? "display" : "home";
+    const fresh = req.nextUrl.searchParams.get("fresh") === "1";
     let result;
     try {
-        result = await buildLeavePortalLaunch(req, asStaff, target);
+        result = await buildLeavePortalLaunch(req, asStaff, target, fresh ? undefined : retryUrl(req));
     } catch (err) {
         console.error("[leave-portal] launch failed:", err instanceof Error ? err.message : "unknown");
         return page(502, "Leave Portal এখন খোলা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।");
@@ -31,6 +37,17 @@ export async function GET(req: NextRequest) {
     if (result.ok) return redirect(result.location);
     if (result.reason === "signed_out") return embedded ? leaveFrame(result.loginPath) : redirect(result.loginPath);
     return page(result.status, result.message);
+}
+
+/** This launcher's own public URL with fresh=1 (behind the proxy, from the forwarded host). */
+function retryUrl(req: NextRequest): string | undefined {
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    if (!host) return undefined;
+    const local = /^(localhost|[^:]+\.localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+    const proto = local ? "http" : "https";
+    const qs = new URLSearchParams(req.nextUrl.searchParams);
+    qs.set("fresh", "1");
+    return `${proto}://${host}/api/leave-portal/launch?${qs.toString()}`;
 }
 
 /** Sends the whole window (not just the frame) to `path`, a fixed portal path. */

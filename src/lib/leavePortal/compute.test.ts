@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+    buildResumeUrl,
     buildSsoUrl,
     computeFieldTrips,
     computeLeaveDays,
@@ -181,6 +182,18 @@ describe("buildSsoUrl target", () => {
         expect(new URL(buildSsoUrl("https://lp.example", "t", "incharge", "display")).searchParams.get("next")).toBe("/display");
         expect(new URL(buildSsoUrl("https://lp.example", "t", "teacher", "display")).searchParams.get("next")).toBe("/display");
         expect(new URL(buildSsoUrl("https://lp.example", "t", "student", "display")).searchParams.get("next")).toBe("/student");
+    });
+});
+
+describe("buildResumeUrl", () => {
+    it("carries uid, next and the retry launcher, never a token", () => {
+        const u = new URL(buildResumeUrl("https://lp.example/", "uid-1", "incharge", "https://x.tasm-skill.asf.bd/api/leave-portal/launch?as=staff&fresh=1", "display"));
+        expect(u.pathname).toBe("/sso");
+        expect(u.searchParams.get("uid")).toBe("uid-1");
+        expect(u.searchParams.get("next")).toBe("/display");
+        expect(u.searchParams.get("retry")).toContain("fresh=1");
+        expect(u.searchParams.has("token_hash")).toBe(false);
+        expect(new URL(buildResumeUrl("https://lp.example", "u", "student", "r", "display")).searchParams.get("next")).toBe("/student");
     });
 });
 
