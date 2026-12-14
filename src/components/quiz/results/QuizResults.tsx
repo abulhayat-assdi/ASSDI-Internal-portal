@@ -13,7 +13,7 @@ import GradingQueue, { type GradingAttempt } from "./GradingQueue";
 
 type QuizInfo = {
     id: string; title: string; isActive: boolean; resultReleaseMode: "IMMEDIATE" | "HELD";
-    resultReleaseAt: string | null; resultsReleasedAt: string | null; _count: { attempts: number };
+    resultReleaseAt: string | null; resultsReleasedAt: string | null; canEdit: boolean; createdByName: string; _count: { attempts: number };
 };
 
 export default function QuizResults({ quizId }: { quizId: string }) {
@@ -68,9 +68,9 @@ export default function QuizResults({ quizId }: { quizId: string }) {
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
                         <h1 className="no-gradient text-2xl font-bold text-slate-800">{quiz.title}</h1>
-                        <p className="text-sm text-slate-500 mt-1">{quiz.isActive ? "Published" : "Draft"} · {quiz._count.attempts} অ্যাটেম্পট</p>
+                        <p className="text-sm text-slate-500 mt-1">{quiz.isActive ? "Published" : "Draft"} · {quiz._count.attempts} অ্যাটেম্পট · তৈরি করেছেন: {quiz.createdByName || "—"}{!quiz.canEdit && " · শুধু দেখা যাবে"}</p>
                     </div>
-                    <Link href={`/dashboard/quiz/${quiz.id}/edit`} className={btnGhost}><Pencil className="h-3.5 w-3.5" /> এডিট</Link>
+                    {quiz.canEdit && <Link href={`/dashboard/quiz/${quiz.id}/edit`} className={btnGhost}><Pencil className="h-3.5 w-3.5" /> এডিট</Link>}
                 </div>
             </div>
 
@@ -83,12 +83,12 @@ export default function QuizResults({ quizId }: { quizId: string }) {
                           ? <>রেজাল্ট প্রকাশিত — {formatDateTime(quiz.resultsReleasedAt)}</>
                           : <>রেজাল্ট আটকে আছে{quiz.resultReleaseAt ? <> — স্বয়ংক্রিয় প্রকাশ: {formatDateTime(quiz.resultReleaseAt)}</> : null}।</>}
                 </div>
-                {quiz.resultReleaseMode === "HELD" && !released && (
+                {quiz.canEdit && quiz.resultReleaseMode === "HELD" && !released && (
                     <button onClick={release} disabled={releasing} className="cursor-pointer inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-xl"><Radio className="h-4 w-4" /> এখনই Release করুন</button>
                 )}
             </div>
 
-            {grading.length > 0 && <GradingQueue items={grading} quizId={quizId} onGraded={load} />}
+            {grading.length > 0 && <GradingQueue items={grading} quizId={quizId} onGraded={load} readOnly={!quiz.canEdit} />}
             {analytics && <AnalyticsPanel data={analytics} />}
             <AttemptsTable attempts={attempts} quizTitle={quiz.title} />
         </div>

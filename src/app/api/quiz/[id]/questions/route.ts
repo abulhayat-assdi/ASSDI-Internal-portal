@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 import { logQuizActivity } from "@/lib/quizLog";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
 import type { QuizOptionData } from "@/lib/quiz/grading";
@@ -42,8 +43,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         }
 
         const result = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
-            const quiz = await tx.quiz.findFirst({ where: { id, courseId }, select: { id: true, title: true } });
+            const quiz = await tx.quiz.findFirst({ where: { id, courseId }, select: { id: true, title: true, createdByUid: true } });
             if (!quiz) return null;
+            if (!canEditQuiz(user, quiz)) return "forbidden" as const;
 
             const maxOrder = await tx.quizQuestion.aggregate({
                 where: { quizId: id, courseId },
@@ -83,6 +85,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         });
 
         if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
+        if (result === "forbidden") return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
         return NextResponse.json({ success: true, count: result.count }, { status: 201 });
     } catch (error) {
         console.error("[Quiz Questions POST]", error);

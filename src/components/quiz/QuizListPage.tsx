@@ -4,13 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { Plus, BarChart3, Power, Trash2, Pencil, Radio, AlertTriangle, HelpCircle, CalendarClock } from "lucide-react";
+import { Plus, BarChart3, Power, Trash2, Pencil, Radio, AlertTriangle, HelpCircle, CalendarClock, Eye } from "lucide-react";
 import { AmbientOrbs, GLASS_PANEL, fadeUp, staggerContainer } from "@/components/typing-exam/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatDateTime, type QuizListItem } from "./types";
 import { btnPrimary } from "./ui";
 
-/** Shared by /dashboard/quiz (own quizzes) and /dashboard/admin/manage-quiz (all course quizzes). */
+/**
+ * Shared by /dashboard/quiz (teacher view) and /dashboard/admin/manage-quiz (admin view).
+ * Both list every quiz in the course; the teacher view can narrow to the caller's own.
+ * Edit controls appear only on quizzes the server marks `canEdit`.
+ */
 export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
     const router = useRouter();
     const reduceMotion = useReducedMotion();
@@ -19,16 +23,17 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [busyId, setBusyId] = useState<string | null>(null);
+    const [filter, setFilter] = useState<"all" | "mine">("all");
 
     const load = useCallback(async () => {
-        if (scope === "mine" && !user) return;
         setError("");
-        const qs = scope === "mine" && user ? `?teacherUid=${encodeURIComponent(user.id)}` : "";
-        const res = await fetch(`/api/quiz${qs}`);
+        const res = await fetch("/api/quiz");
         if (res.ok) setQuizzes(await res.json());
         else setError((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
         setLoading(false);
-    }, [scope, user]);
+    }, []);
+
+    const shown = filter === "mine" && user ? quizzes.filter((q) => q.createdByUid === user.id) : quizzes;
 
     // Arriving from the editor's redirect would otherwise keep the old scroll offset.
     useEffect(() => {
@@ -87,7 +92,7 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
                 <div>
                     <h1 className="no-gradient text-2xl font-bold text-slate-800">{scope === "all" ? "Manage Quiz" : "কুইজ (Quiz)"}</h1>
                     <p className="text-slate-500 text-sm mt-1">
-                        {scope === "all" ? "কোর্সের সব কুইজ — দেখুন, এডিট করুন, রেজাল্ট ও অ্যানালিটিক্স।" : "MCQ কুইজ তৈরি করুন, লাইভ হোস্ট করুন এবং রেজাল্ট দেখুন।"}
+                        {scope === "all" ? "কোর্সের সব কুইজ — দেখুন, এডিট করুন, রেজাল্ট ও অ্যানালিটিক্স।" : "MCQ কুইজ তৈরি করুন, লাইভ হোস্ট করুন এবং রেজাল্ট দেখুন। অন্য শিক্ষকদের কুইজও এখানে দেখা যাবে।"}
                     </p>
                 </div>
                 <Link href="/dashboard/quiz/new" className={btnPrimary}>
@@ -101,16 +106,31 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
                 </div>
             )}
 
+            {scope === "mine" && !loading && quizzes.length > 0 && (
+                <div className="mb-4 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm">
+                    {([["all", "সব কুইজ"], ["mine", "আমার তৈরি"]] as const).map(([k, label]) => (
+                        <button
+                            key={k}
+                            type="button"
+                            onClick={() => setFilter(k)}
+                            className={`cursor-pointer px-3 py-1.5 rounded-lg font-medium ${filter === k ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {loading ? (
                 <div className="text-center py-16"><div className="animate-spin rounded-full h-8 w-8 border-2 border-brand-600 border-t-transparent mx-auto" /></div>
-            ) : quizzes.length === 0 ? (
+            ) : shown.length === 0 ? (
                 <div className={`${GLASS_PANEL} rounded-2xl p-14 text-center`}>
                     <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><HelpCircle className="h-8 w-8" strokeWidth={1.5} /></div>
-                    <p className="text-slate-500 text-sm">এখনো কোনো কুইজ তৈরি হয়নি।</p>
+                    <p className="text-slate-500 text-sm">{filter === "mine" ? "আপনি এখনো কোনো কুইজ তৈরি করেননি।" : "এখনো কোনো কুইজ তৈরি হয়নি।"}</p>
                 </div>
             ) : (
                 <motion.div variants={reduceMotion ? undefined : staggerContainer} initial={reduceMotion ? undefined : "hidden"} animate={reduceMotion ? undefined : "show"} className="space-y-3">
-                    {quizzes.map((q) => (
+                    {shown.map((q) => (
                         <motion.div
                             key={q.id}
                             variants={reduceMotion ? undefined : fadeUp}
@@ -124,10 +144,13 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
                                     </span>
                                     <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">{q._count.questions} প্রশ্ন</span>
                                     <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">{q._count.attempts} অ্যাটেম্পট</span>
+                                    {!q.canEdit && (
+                                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium inline-flex items-center gap-1"><Eye className="h-3 w-3" /> শুধু দেখা যাবে</span>
+                                    )}
                                 </div>
                                 <p className="text-xs text-slate-400 mt-1 truncate">
                                     ব্যাচ: {q.batchNames.includes("all") ? "সব ব্যাচ" : q.batchNames.join(", ") || "—"}
-                                    {scope === "all" && <> · তৈরি করেছেন: {q.createdByName || "—"}</>}
+                                    {" · "}তৈরি করেছেন: {q.createdByUid === user?.id ? "আপনি" : q.createdByName || "—"}
                                 </p>
                                 {(q.scheduleStart || q.scheduleEnd) && (
                                     <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1">
@@ -136,15 +159,18 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
                                 )}
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
+                                {q.canEdit && (
                                 <button disabled={busyId === q.id} onClick={() => hostLive(q)} className="cursor-pointer flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-medium disabled:opacity-50">
                                     <Radio className="h-3.5 w-3.5" /> Host live
                                 </button>
+                                )}
                                 <Link href={`/dashboard/quiz/${q.id}`} className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium">
                                     <BarChart3 className="h-3.5 w-3.5" /> রেজাল্ট
                                 </Link>
                                 <Link href={`/dashboard/quiz/${q.id}/edit`} className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-medium">
-                                    <Pencil className="h-3.5 w-3.5" /> এডিট
+                                    {q.canEdit ? <><Pencil className="h-3.5 w-3.5" /> এডিট</> : <><Eye className="h-3.5 w-3.5" /> প্রশ্ন দেখুন</>}
                                 </Link>
+                                {q.canEdit && (<>
                                 <button
                                     disabled={busyId === q.id}
                                     onClick={() => togglePublish(q)}
@@ -155,6 +181,7 @@ export default function QuizListPage({ scope }: { scope: "mine" | "all" }) {
                                 <button disabled={busyId === q.id} onClick={() => remove(q)} className="cursor-pointer flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-red-200 text-red-500 hover:bg-red-50 disabled:opacity-50 font-medium">
                                     <Trash2 className="h-3.5 w-3.5" /> মুছুন
                                 </button>
+                                </>)}
                             </div>
                         </motion.div>
                     ))}

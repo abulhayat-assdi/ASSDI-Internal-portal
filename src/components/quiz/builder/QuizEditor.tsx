@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, AlertTriangle, Lock } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Lock, Eye } from "lucide-react";
 import toast from "react-hot-toast";
 import { AmbientOrbs, GLASS_PANEL } from "@/components/typing-exam/ui";
 import {
@@ -48,6 +48,8 @@ export default function QuizEditor({ quizId }: { quizId?: string }) {
     const [questions, setQuestions] = useState<QDraft[]>([]);
     const [batches, setBatches] = useState<Batch[]>([]);
     const [attempts, setAttempts] = useState(0);
+    // Other teachers' quizzes open read-only unless the caller may edit them (server decides).
+    const [canEdit, setCanEdit] = useState(true);
     const [loading, setLoading] = useState(Boolean(quizId));
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -73,6 +75,7 @@ export default function QuizEditor({ quizId }: { quizId?: string }) {
             const q = await res.json();
             const locked = (q._count?.attempts ?? 0) > 0;
             setAttempts(q._count?.attempts ?? 0);
+            setCanEdit(q.canEdit !== false);
             setSettings({
                 title: q.title, descriptionHtml: q.descriptionHtml ?? "", batchNames: q.batchNames ?? [],
                 optionLabelStyle: q.optionLabelStyle, shuffleQuestions: q.shuffleQuestions, shuffleOptions: q.shuffleOptions,
@@ -98,6 +101,7 @@ export default function QuizEditor({ quizId }: { quizId?: string }) {
 
     async function save() {
         setError("");
+        if (!canEdit) return;
         if (!settings.title.trim()) return setError("শিরোনাম দিন");
         if (settings.batchNames.length === 0) return setError("কমপক্ষে একটি ব্যাচ নির্বাচন করুন");
         for (let i = 0; i < questions.length; i++) {
@@ -154,16 +158,23 @@ export default function QuizEditor({ quizId }: { quizId?: string }) {
         <div className="p-4 sm:p-6 max-w-4xl mx-auto pb-28">
             <AmbientOrbs />
             <Link href="/dashboard/quiz" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 mb-4"><ArrowLeft className="h-4 w-4" /> কুইজ লিস্ট</Link>
-            <h1 className="no-gradient text-2xl font-bold text-slate-800 mb-5">{quizId ? "কুইজ এডিট" : "নতুন কুইজ"}</h1>
+            <h1 className="no-gradient text-2xl font-bold text-slate-800 mb-5">{!quizId ? "নতুন কুইজ" : canEdit ? "কুইজ এডিট" : "কুইজ (শুধু দেখা)"}</h1>
 
             {error && <div className="mb-4 flex items-center gap-2 px-4 py-3 rounded-xl text-sm bg-red-50 text-red-700 border border-red-200"><AlertTriangle className="h-4 w-4 shrink-0" /> {error}</div>}
-            {locked && (
+            {!canEdit && (
+                <div className="mb-4 flex items-start gap-2 px-4 py-3 rounded-xl text-sm bg-slate-50 text-slate-700 border border-slate-200">
+                    <Eye className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>এটি অন্য শিক্ষকের তৈরি কুইজ — আপনি শুধু দেখতে পারবেন। এডিট করতে পারবেন কুইজের নির্মাতা বা অ্যাডমিন অ্যাক্সেসধারী।</span>
+                </div>
+            )}
+            {canEdit && locked && (
                 <div className="mb-4 flex items-start gap-2 px-4 py-3 rounded-xl text-sm bg-amber-50 text-amber-800 border border-amber-200">
                     <Lock className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>এই কুইজে {attempts} টি অ্যাটেম্পট জমা পড়েছে, তাই বিদ্যমান প্রশ্নগুলো লক করা (বদলানো/মুছা/সাজানো যাবে না)। শুধু <b>নতুন প্রশ্ন যোগ</b> (ম্যানুয়াল, বাল্ক বা Question bank থেকে) এবং সেটিংস পরিবর্তন করা যাবে।</span>
                 </div>
             )}
 
+            <div inert={!canEdit}>
             <section className={`${GLASS_PANEL} rounded-2xl p-5 mb-6`}>
                 <h2 className="no-gradient font-bold text-slate-800 mb-4">সেটিংস</h2>
                 <SettingsForm s={settings} onChange={setSettings} batches={batches} />
@@ -173,10 +184,11 @@ export default function QuizEditor({ quizId }: { quizId?: string }) {
                 <h2 className="no-gradient font-bold text-slate-800 mb-4">প্রশ্ন ({questions.length})</h2>
                 <QuestionBuilder questions={questions} onChange={setQuestions} style={settings.optionLabelStyle} />
             </section>
+            </div>
 
             <div className="fixed bottom-0 inset-x-0 z-30 bg-white/90 backdrop-blur border-t border-slate-200 px-4 py-3 flex justify-end gap-2 lg:pl-72">
-                <Link href="/dashboard/quiz" className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium">বাতিল</Link>
-                <button onClick={save} disabled={saving} className={btnPrimary}>{saving ? "সেভ হচ্ছে..." : quizId ? "সেভ করুন" : "কুইজ তৈরি করুন"}</button>
+                <Link href="/dashboard/quiz" className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium">{canEdit ? "বাতিল" : "ফিরে যান"}</Link>
+                {canEdit && <button onClick={save} disabled={saving} className={btnPrimary}>{saving ? "সেভ হচ্ছে..." : quizId ? "সেভ করুন" : "কুইজ তৈরি করুন"}</button>}
             </div>
         </div>
     );

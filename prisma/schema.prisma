@@ -2481,7 +2481,7 @@ model Quiz {
   showLeaderboard      Boolean @default(true) @map("show_leaderboard")
   leaderboardShowNames Boolean @default(true) @map("leaderboard_show_names")
 
-  resultReleaseMode QuizResultReleaseMode @default(IMMEDIATE) @map("result_release_mode")
+  resultReleaseMode QuizResultReleaseMode @default(HELD) @map("result_release_mode")
   resultReleaseAt   DateTime?             @map("result_release_at") // scheduled auto-release
   resultsReleasedAt DateTime?             @map("results_released_at") // set when a teacher manually releases early
 

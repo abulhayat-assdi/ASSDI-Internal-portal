@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 import { logQuizActivity } from "@/lib/quizLog";
 import { notifyStudentsOfQuizResults } from "@/lib/notifications";
 
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const quiz = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
         const existing = await tx.quiz.findFirst({ where: { id, courseId } });
         if (!existing) return null;
+        if (!canEditQuiz(user, existing)) return "forbidden" as const;
 
         const updated = await tx.quiz.update({
             where: { id },
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
 
     if (!quiz) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (quiz === "forbidden") return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
 
     const batchNames = quiz.batchNames as string[];
     notifyStudentsOfQuizResults({

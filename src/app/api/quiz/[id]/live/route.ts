@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 import { generateJoinCode } from "@/lib/quiz/live";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             include: { questions: { orderBy: { order: "asc" } } },
         });
         if (!quiz) return { error: "not-found" as const };
+        if (!canEditQuiz(user, quiz)) return { error: "forbidden" as const };
         const playable = quiz.questions.filter((q) => q.type !== "SHORT_ANSWER");
         if (playable.length === 0) return { error: "no-questions" as const };
 
@@ -60,6 +62,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
 
     if (created.error === "not-found") return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (created.error === "forbidden") return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
     if (created.error === "no-questions") {
         return NextResponse.json({ error: "Add at least one multiple-choice or true/false question first" }, { status: 400 });
     }

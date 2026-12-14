@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 import { clientClock, finishSession, loadLiveSession, optionCounts, optionsOf, rankSession } from "@/lib/quiz/liveServer";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ses
     const result = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
         const live = await loadLiveSession(tx, courseId, sessionId);
         if (!live) return "not-found" as const;
+        // Only the host (or someone who may edit the quiz) drives a live session.
+        if (live.session.hostUid !== user.id && !canEditQuiz(user, live.quiz)) return "forbidden" as const;
         if (live.session.status === "FINISHED") return "finished" as const;
         const totalMarks = live.order.reduce((sum, q) => sum + q.marks, 0);
 
@@ -86,6 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ses
     });
 
     if (result === "not-found") return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (result === "forbidden") return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
     if (result === "finished") return NextResponse.json({ error: "Session already finished" }, { status: 409 });
     if (result === "bad-state") return NextResponse.json({ error: "No open question" }, { status: 409 });
     return NextResponse.json({ ok: true });

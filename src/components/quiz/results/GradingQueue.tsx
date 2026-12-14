@@ -11,7 +11,7 @@ export type GradingAttempt = {
     answers: { answerId: string; questionId: string; questionBodyHtml: string; questionMarks: number; shortAnswerText: string | null; isCorrect: boolean | null }[];
 };
 
-export default function GradingQueue({ items, quizId, onGraded }: { items: GradingAttempt[]; quizId: string; onGraded: () => void }) {
+export default function GradingQueue({ items, quizId, onGraded, readOnly = false }: { items: GradingAttempt[]; quizId: string; onGraded: () => void; readOnly?: boolean }) {
     const [busy, setBusy] = useState<string | null>(null);
 
     async function grade(answerId: string, isCorrect: boolean) {
@@ -35,10 +35,10 @@ export default function GradingQueue({ items, quizId, onGraded }: { items: Gradi
     return (
         <section className={`${GLASS_PANEL} rounded-2xl p-5 ring-1 ring-amber-300/60`}>
             <h2 className="no-gradient font-bold text-slate-800 mb-1 flex items-center gap-2"><PenLine className="h-4 w-4 text-amber-500" /> ম্যানুয়াল গ্রেডিং ({pending} টি বাকি)</h2>
-            <p className="text-xs text-slate-500 mb-4">শর্ট-আনসার উত্তর দেখে সঠিক/ভুল চিহ্নিত করুন — স্কোর স্বয়ংক্রিয়ভাবে আপডেট হবে।</p>
+            <p className="text-xs text-slate-500 mb-4">{readOnly ? "শর্ট-আনসার উত্তরগুলো দেখতে পারবেন — গ্রেড করবেন কুইজের নির্মাতা বা অ্যাডমিন অ্যাক্সেসধারী।" : "শর্ট-আনসার উত্তর দেখে সঠিক/ভুল চিহ্নিত করুন — স্কোর স্বয়ংক্রিয়ভাবে আপডেট হবে।"}</p>
             {graded > 0 && (
                 <button onClick={() => setShowGraded((v) => !v)} className="cursor-pointer mb-3 text-xs font-medium text-indigo-600 hover:underline">
-                    {showGraded ? "গ্রেড করা উত্তর লুকান" : `গ্রেড করা ${graded} টি উত্তর দেখুন / বদলান`}
+                    {showGraded ? "গ্রেড করা উত্তর লুকান" : readOnly ? `গ্রেড করা ${graded} টি উত্তর দেখুন` : `গ্রেড করা ${graded} টি উত্তর দেখুন / বদলান`}
                 </button>
             )}
             {pending === 0 && !showGraded && <p className="text-sm text-slate-500 mb-3">সব উত্তর গ্রেড করা হয়েছে।</p>}
@@ -51,10 +51,16 @@ export default function GradingQueue({ items, quizId, onGraded }: { items: Gradi
                                 <div key={ans.answerId} className="rounded-lg bg-slate-50 p-3">
                                     <p className="text-xs text-slate-500 mb-1">{stripHtml(ans.questionBodyHtml)} <span className="text-slate-400">({ans.questionMarks} মার্ক)</span></p>
                                     <p className="text-sm text-slate-800 whitespace-pre-wrap mb-2">{ans.shortAnswerText || <i className="text-slate-400">উত্তর দেয়নি</i>}</p>
+                                    {readOnly ? (
+                                        <p className={`text-xs font-medium ${ans.isCorrect === true ? "text-emerald-600" : ans.isCorrect === false ? "text-red-500" : "text-amber-600"}`}>
+                                            {ans.isCorrect === true ? "✓ সঠিক" : ans.isCorrect === false ? "✗ ভুল" : "গ্রেড বাকি"}
+                                        </p>
+                                    ) : (
                                     <div className="flex gap-2">
                                         <button disabled={busy === ans.answerId} onClick={() => grade(ans.answerId, true)} className={`cursor-pointer inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium disabled:opacity-50 ${ans.isCorrect === false ? "opacity-40" : ""} ${ans.isCorrect === true ? "ring-2 ring-emerald-300 ring-offset-1" : ""}`}><Check className="h-3.5 w-3.5" /> সঠিক</button>
                                         <button disabled={busy === ans.answerId} onClick={() => grade(ans.answerId, false)} className={`cursor-pointer inline-flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white font-medium disabled:opacity-50 ${ans.isCorrect === true ? "opacity-40" : ""} ${ans.isCorrect === false ? "ring-2 ring-red-300 ring-offset-1" : ""}`}><X className="h-3.5 w-3.5" /> ভুল</button>
                                     </div>
+                                    )}
                                 </div>
                             ))}
                         </div>

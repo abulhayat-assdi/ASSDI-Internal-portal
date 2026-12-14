@@ -88,20 +88,32 @@ export default function SettingsForm({ s, onChange, batches }: Props) {
                 <Seg
                     value={s.resultReleaseMode}
                     onChange={(v) => set("resultReleaseMode", v)}
-                    options={[{ value: "IMMEDIATE", label: "জমা দেওয়ার সাথে সাথে" }, { value: "HELD", label: "আটকে রাখুন (Held)" }]}
+                    options={[{ value: "HELD", label: "আটকে রাখুন (Hold)" }, { value: "IMMEDIATE", label: "জমা দেওয়ার সাথে সাথে" }]}
                 />
-                {s.resultReleaseMode === "HELD" && (
+                {s.resultReleaseMode === "HELD" ? (
                     <div className="mt-3 max-w-xs">
-                        <label className={labelClass}>নির্ধারিত প্রকাশের সময় (ঐচ্ছিক)</label>
+                        <label className={labelClass}>নির্ধারিত প্রকাশের তারিখ ও সময় (ঐচ্ছিক)</label>
                         <input type="datetime-local" value={s.resultReleaseAt} onChange={(e) => set("resultReleaseAt", e.target.value)} className={fieldClass} />
-                        <p className="text-xs text-slate-400 mt-1">খালি রাখলে রেজাল্ট পেজ থেকে ম্যানুয়ালি Release করতে হবে।</p>
+                        <p className="text-xs text-slate-400 mt-1">তারিখ-সময় দিলে সেই সময়ে রেজাল্ট নিজে থেকেই প্রকাশ হবে; খালি রাখলে রেজাল্ট পেজ থেকে ম্যানুয়ালি Release করতে হবে।</p>
                     </div>
+                ) : (
+                    <p className="text-xs text-slate-400 mt-2">স্টুডেন্ট কুইজ জমা দেওয়ার সাথে সাথেই নিজের রেজাল্ট দেখতে পাবে।</p>
                 )}
-            </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
-                <Switch checked={s.showLeaderboard} onChange={(v) => set("showLeaderboard", v)} label="লিডারবোর্ড দেখান" />
-                <Switch checked={s.leaderboardShowNames} onChange={(v) => set("leaderboardShowNames", v)} label="লিডারবোর্ডে নাম দেখান" hint="বন্ধ থাকলে নাম গোপন থাকবে" />
+                <div className="grid sm:grid-cols-2 gap-3 mt-4">
+                    <Switch
+                        checked={s.showLeaderboard}
+                        onChange={(v) => set("showLeaderboard", v)}
+                        label="লিডারবোর্ড দেখান"
+                        hint="রেজাল্ট প্রকাশের পর স্টুডেন্টরা নিজের ব্যাচের র‍্যাংকিং দেখতে পাবে — প্রতিযোগিতা ও উৎসাহের জন্য।"
+                    />
+                    <Switch
+                        checked={s.leaderboardShowNames}
+                        onChange={(v) => set("leaderboardShowNames", v)}
+                        label="লিডারবোর্ডে নাম দেখান"
+                        hint="চালু থাকলে লিডারবোর্ডে সবার নাম দেখাবে; বন্ধ করলে নাম গোপন রেখে শুধু র‍্যাংক ও স্কোর দেখাবে।"
+                    />
+                </div>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3">

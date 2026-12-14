@@ -4,6 +4,7 @@ import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
 import { logQuizActivity } from "@/lib/quizLog";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
 import type { QuizOptionData } from "@/lib/quiz/grading";
+import { canEditQuiz } from "@/lib/quiz/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,7 +41,10 @@ function sanitizeQuestion(q: IncomingQuestion, order: number, courseId: string) 
     };
 }
 
-/** GET /api/quiz?teacherUid=... — own quizzes for a teacher, or all quizzes in the course for admin oversight */
+/**
+ * GET /api/quiz?teacherUid=... — every quiz in the course (shared with all staff),
+ * optionally narrowed to one creator. Each row carries `canEdit` for the caller.
+ */
 export async function GET(req: NextRequest) {
     const user = await getSessionUser(req);
     if (!user || !isTeacherOrAdmin(user) || !user.courseId) {
@@ -61,7 +65,7 @@ export async function GET(req: NextRequest) {
         })
     );
 
-    return NextResponse.json(quizzes);
+    return NextResponse.json(quizzes.map((q) => ({ ...q, canEdit: canEditQuiz(user, q) })));
 }
 
 /** POST /api/quiz — create a quiz, optionally with an initial set of questions. */
@@ -118,7 +122,7 @@ export async function POST(req: NextRequest) {
                     passPercentage: passPercentage ?? null,
                     showLeaderboard: showLeaderboard ?? true,
                     leaderboardShowNames: leaderboardShowNames ?? true,
-                    resultReleaseMode: resultReleaseMode || "IMMEDIATE",
+                    resultReleaseMode: resultReleaseMode || "HELD",
                     resultReleaseAt: resultReleaseAt ? new Date(resultReleaseAt) : null,
                     scheduleStart: scheduleStart ? new Date(scheduleStart) : null,
                     scheduleEnd: scheduleEnd ? new Date(scheduleEnd) : null,

@@ -5,6 +5,7 @@ import { logQuizActivity } from "@/lib/quizLog";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
 import { notifyStudentsOfQuiz } from "@/lib/notifications";
 import type { QuizOptionData } from "@/lib/quiz/grading";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const quiz = await loadOwnedQuiz(user.courseId, id);
     if (!quiz) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(quiz);
+    return NextResponse.json({ ...quiz, canEdit: canEditQuiz(user, quiz) });
 }
 
 /**
@@ -86,6 +87,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
         const existing = await loadOwnedQuiz(courseId, id);
         if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+        if (!canEditQuiz(user, existing)) return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
 
         if (Array.isArray(questions) && existing._count.attempts > 0) {
             return NextResponse.json(
@@ -149,7 +151,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             });
         }
 
-        return NextResponse.json(updated);
+        return NextResponse.json({ ...updated, canEdit: true });
     } catch (error) {
         console.error("[Quiz PATCH]", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
@@ -168,6 +170,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     try {
         const existing = await loadOwnedQuiz(courseId, id);
         if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+        if (!canEditQuiz(user, existing)) return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
 
         await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
             await tx.quiz.delete({ where: { id } });

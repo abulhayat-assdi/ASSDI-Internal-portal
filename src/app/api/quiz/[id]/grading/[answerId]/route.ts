@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { canEditQuiz, QUIZ_READ_ONLY_ERROR } from "@/lib/quiz/access";
 import { logQuizActivity } from "@/lib/quizLog";
 import { computeAttemptTotals, type GradedAnswer } from "@/lib/quiz/grading";
 
@@ -24,6 +25,10 @@ export async function PATCH(
         const isCorrect = Boolean(body.isCorrect);
 
         const result = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+            const owner = await tx.quiz.findFirst({ where: { id: quizId, courseId }, select: { createdByUid: true } });
+            if (!owner) return null;
+            if (!canEditQuiz(user, owner)) return "forbidden" as const;
+
             const answer = await tx.quizAnswer.findFirst({ where: { id: answerId, courseId } });
             if (!answer) return null;
 
@@ -73,6 +78,7 @@ export async function PATCH(
         });
 
         if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
+        if (result === "forbidden") return NextResponse.json({ error: QUIZ_READ_ONLY_ERROR }, { status: 403 });
         return NextResponse.json(result);
     } catch (error) {
         console.error("[Grading PATCH]", error);

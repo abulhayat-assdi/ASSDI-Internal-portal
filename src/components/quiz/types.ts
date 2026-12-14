@@ -55,7 +55,7 @@ export const emptySettings: QuizSettings = {
     practiceModeAllowed: false,
     negativeMarkPerWrong: 0,
     passPercentage: "",
-    resultReleaseMode: "IMMEDIATE",
+    resultReleaseMode: "HELD",
     resultReleaseAt: "",
     showLeaderboard: true,
     leaderboardShowNames: true,
@@ -76,6 +76,8 @@ export type QuizListItem = {
     createdByUid: string;
     resultReleaseMode: ReleaseMode;
     resultsReleasedAt: string | null;
+    /** Caller may change this quiz (creator, admin, or Manage Quiz permission). */
+    canEdit: boolean;
     _count: { questions: number; attempts: number };
 };
 
