@@ -261,6 +261,17 @@ export function buildSsoUrl(portalUrl: string, tokenHash: string, role: LpRole, 
     return `${portalUrl.replace(/\/+$/, '')}/sso?${qs.toString()}`;
 }
 
+/**
+ * Quick open: `${portal}/sso?uid=…&next=…&retry=…`. The leave portal goes straight to `next` when the
+ * browser is already logged in as that user, and otherwise to `retry` (our launcher with fresh=1),
+ * which comes back with a one-time token. Saves the token round trips on every repeat visit.
+ */
+export function buildResumeUrl(portalUrl: string, lpUserId: string, role: LpRole, retryUrl: string, target: LaunchTarget = 'home'): string {
+    const next = target === 'display' && role !== 'student' ? '/display' : roleHome(role);
+    const qs = new URLSearchParams({ uid: lpUserId, next, retry: retryUrl });
+    return `${portalUrl.replace(/\/+$/, '')}/sso?${qs.toString()}`;
+}
+
 /** Loose name comparison: case, spaces and dots ignored. */
 export function sameName(a: string | null | undefined, b: string | null | undefined): boolean {
     const n = (s: string | null | undefined) => (s || '').toLowerCase().replace(/[\s.\-_'"]+/g, '');

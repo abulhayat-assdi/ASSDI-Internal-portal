@@ -8,7 +8,7 @@ import { withCourseContext } from '@/lib/db';
 import { LEAVE_PORTAL_FEATURE } from './accounts';
 import { LeavePortalError, adminGenerateMagicLink, adminGetUser } from './client';
 import { getLeavePortalConfig } from './config';
-import { buildSsoUrl, leavePortalRoleFor, type LaunchTarget, type LpRole } from './compute';
+import { buildResumeUrl, buildSsoUrl, leavePortalRoleFor, type LaunchTarget, type LpRole } from './compute';
 import { ensureStaffAccount, ensureStudentAccount } from './provision';
 
 /**
@@ -48,7 +48,16 @@ export async function ssoUrlForUser(lpUserId: string, role: LpRole, target: Laun
     return buildSsoUrl(cfg.portalUrl, link.hashedToken, role, target);
 }
 
-export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean, target: LaunchTarget = 'home'): Promise<LeavePortalLaunchResult> {
+/**
+ * `retryUrl` set → quick open (see buildResumeUrl): no token is made now; the leave portal reuses the
+ * browser's existing login of this same account, or comes back to `retryUrl` for a token.
+ */
+export async function buildLeavePortalLaunch(
+    req: NextRequest,
+    asStaff: boolean,
+    target: LaunchTarget = 'home',
+    retryUrl?: string,
+): Promise<LeavePortalLaunchResult> {
     const loginPath = asStaff ? '/login' : '/student-login';
     const user = await getSessionUser(req);
     if (!user?.courseId || user.role === 'super_admin') return { ok: false, reason: 'signed_out', loginPath };
@@ -83,6 +92,10 @@ export async function buildLeavePortalLaunch(req: NextRequest, asStaff: boolean,
         // only admins see it here; everyone else sees it via the admin's problem list.
         const detail = role === 'incharge' ? `: ${result.message}` : '। আপনার প্রোফাইলের মোবাইল নম্বর ঠিক আছে কি না দেখুন';
         return denied(409, `Leave Portal অ্যাকাউন্ট তৈরি/সংযোগ করা যায়নি${detail} — অ্যাডমিনকে জানান।`);
+    }
+    if (retryUrl) {
+        const cfg = getLeavePortalConfig();
+        if (cfg) return { ok: true, location: buildResumeUrl(cfg.portalUrl, result.lpUserId, role, retryUrl, target), role };
     }
     const location = await ssoUrlForUser(result.lpUserId, role, target);
     return { ok: true, location, role };
