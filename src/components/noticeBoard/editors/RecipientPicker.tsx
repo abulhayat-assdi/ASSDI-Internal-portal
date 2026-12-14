@@ -3,12 +3,11 @@
 import { useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Mail, Search, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { toBnDigits } from "@/lib/noticeBoard/time";
 import type { StaffDTO } from "@/lib/noticeBoard/types";
 import { Spinner, Switch, inputCls, useOutsideClose } from "./shared";
 
 /**
- * Staff email-recipient picker: a trigger showing "২৪ জনের মধ্যে ২২ জন" that
+ * Staff email-recipient picker: a trigger showing "Recipients: 22 of 24" that
  * opens a searchable checklist with select-all / select-none.
  */
 export function RecipientPicker({
@@ -68,17 +67,17 @@ export function RecipientPicker({
                 <span className="flex-1 min-w-0 truncate text-slate-700">
                     {loading ? (
                         <span className="inline-flex items-center gap-2 text-slate-400">
-                            <Spinner className="w-3.5 h-3.5" /> স্টাফ তালিকা লোড হচ্ছে…
+                            <Spinner className="w-3.5 h-3.5" /> Loading staff…
                         </span>
                     ) : (
                         <>
-                            প্রাপক: <b>{toBnDigits(staff.length)} জনের মধ্যে {toBnDigits(selectedCount)} জন</b>
+                            Recipients: <b>{selectedCount} of {staff.length}</b>
                         </>
                     )}
                 </span>
                 <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
             </button>
-            {!loading && selectedCount === 0 && <p className="mt-1 text-xs text-amber-700">কোনো প্রাপক বাছাই করা হয়নি — কাউকে ইমেইল যাবে না।</p>}
+            {!loading && selectedCount === 0 && <p className="mt-1 text-xs text-amber-700">No recipients selected — no one will get an email.</p>}
 
             {open && (
                 <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg">
@@ -89,24 +88,24 @@ export function RecipientPicker({
                                 autoFocus
                                 value={q}
                                 onChange={(e) => setQ(e.target.value)}
-                                placeholder="নাম, ইমেইল বা ভূমিকা দিয়ে খুঁজুন…"
+                                placeholder="Search name, email or role"
                                 className={cn(inputCls, "pl-8 py-1.5")}
                             />
                         </div>
                         <div className="flex items-center gap-2 text-xs">
                             <button type="button" onClick={selectAll} className="px-2.5 py-1 rounded-md border border-brand-200 bg-brand-50 text-brand-700 font-medium hover:bg-brand-100">
-                                সবাই বাছাই
+                                Select all
                             </button>
                             <button type="button" onClick={selectNone} className="px-2.5 py-1 rounded-md border border-slate-200 text-slate-600 font-medium hover:bg-slate-50">
-                                সবাই বাদ
+                                Clear
                             </button>
                             <span className="ml-auto text-slate-500">
-                                {toBnDigits(staff.length)} জনের মধ্যে {toBnDigits(selectedCount)} জন
+                                {selectedCount} of {staff.length} selected
                             </span>
                         </div>
                     </div>
                     <ul className="max-h-72 overflow-y-auto py-1">
-                        {filtered.length === 0 && <li className="px-3 py-3 text-sm text-slate-400 text-center">কাউকে পাওয়া যায়নি</li>}
+                        {filtered.length === 0 && <li className="px-3 py-3 text-sm text-slate-400 text-center">No one found</li>}
                         {filtered.map((p) => {
                             const on = selected.has(p.id);
                             return (
@@ -122,7 +121,7 @@ export function RecipientPicker({
                                         </span>
                                         <span className="min-w-0 flex-1">
                                             <span className={cn("block text-sm truncate", on ? "text-slate-800 font-medium" : "text-slate-500")}>{p.displayName}</span>
-                                            <span className="block text-xs text-slate-400 truncate">{p.email || "ইমেইল নেই"}</span>
+                                            <span className="block text-xs text-slate-400 truncate">{p.email || "No email"}</span>
                                         </span>
                                         <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{p.roleLabel}</span>
                                     </button>
@@ -144,8 +143,8 @@ export function EmailRecipientsSection({
     staffLoading,
     recipientIds,
     onRecipientsChange,
-    hint = "তৈরি হলে মেইল যাবে, শুরুর ১ ঘণ্টা আগে রিমাইন্ডার যাবে (সময় দেওয়া থাকলে), সময় বদলালে সাথে সাথে মেইল যাবে।",
-    label = "এই নোটিশের জন্য ইমেইল ও রিমাইন্ডার চালু রাখুন",
+    hint = "An email goes out when it's created, a reminder 1 hour before it starts (when it has a time), and right away if the time changes.",
+    label = "Email the team about this program",
 }: {
     enabled: boolean;
     onEnabledChange: (v: boolean) => void;

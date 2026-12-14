@@ -4,6 +4,7 @@ import type {
     ActionItemDTO, AttachmentDTO, HistoryEntryDTO, NoticeCategoryDTO, NoticeEventDTO, NoticeEventDetailDTO,
     NoticePriority, NoticeStatus, SeriesDTO, TemplateStep, TimelineTemplateDTO,
 } from "../types";
+import { kindConfig } from "../kinds";
 
 /** Assignee / recipient links count only while the user is still active staff. */
 const ACTIVE_STAFF_LINK = { user: { deletedAt: null, role: { in: ["teacher", "admin"] } } } satisfies Prisma.NoticeEventAssigneeWhereInput;
@@ -39,6 +40,7 @@ export function toCategoryDTO(c: NoticeCategory): NoticeCategoryDTO {
         color: c.color,
         icon: c.icon,
         sortOrder: c.sortOrder,
+        kind: kindConfig(c.kind).kind,
         isMeeting: c.isMeeting,
         isSystem: c.isSystem,
         archived: c.archived,

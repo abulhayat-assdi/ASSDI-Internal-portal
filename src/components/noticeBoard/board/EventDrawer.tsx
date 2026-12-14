@@ -1,24 +1,27 @@
 "use client";
 
+import { kindConfig } from "@/lib/noticeBoard/kinds";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-    CalendarPlus, CheckCircle2, CheckSquare, ClipboardCopy, Copy, Download, History, Pencil, Pin, PinOff, RotateCcw,
-    Square, Trash2, X, XCircle,
+    CalendarPlus, CheckCircle2, CheckSquare, ChevronDown, ClipboardCopy, Copy, Download, Link2, Mail, MapPin, MessageCircle,
+    Pencil, Pin, PinOff, RotateCcw, Square, Trash2, X, XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
 import { noticeBoardApi, type NoticeBoardMeta } from "@/components/noticeBoard/api";
 import { MinutesEditor } from "@/components/noticeBoard/editors/CompleteMeetingModal";
 import type { ActionItemDTO, NoticeEventDTO, NoticeEventDetailDTO } from "@/lib/noticeBoard/types";
-import { bnPhaseLabel } from "@/lib/noticeBoard/time";
 import { cn } from "@/lib/utils";
+import { ActionMenu } from "./Menu";
 import {
-    PRIORITY_META, bn, bnDate, bnDateTime, fieldLabel, fileSize, historyChanges, historyLabel, isMeeting, phaseChipClass,
-    phaseOf, rangeText, shareText, tint,
+    PRIORITY_META, enDate, enDateTime, fieldLabel, fileSize, historyChanges, historyLabel, initials, isMeeting, keyDate,
+    kindOf, rangeText, shareText, statusChip,
 } from "./utils";
 
 const RICH_CLS =
     "nb-rich text-sm leading-relaxed text-slate-700 [&_a]:text-blue-600 [&_a]:underline [&_h1]:text-lg [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5";
+
+const CHIP = "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset";
 
 export interface DrawerActions {
     onEdit(e: NoticeEventDTO): void;
@@ -56,7 +59,7 @@ export default function EventDrawer({ eventId, meta, refreshKey, onClose, action
             setEvent(event);
         } catch (e) {
             setEvent(null);
-            setError(e instanceof Error ? e.message : "প্রোগ্রামটি লোড করা যায়নি");
+            setError(e instanceof Error && e.message ? e.message : "Couldn't load this program.");
         } finally {
             setLoading(false);
         }
@@ -83,12 +86,14 @@ export default function EventDrawer({ eventId, meta, refreshKey, onClose, action
         };
     }, [eventId]);
 
+    const shown = event && event.id === eventId ? event : null;
+
     return (
         <AnimatePresence>
             {eventId && (
-                <div className="fixed inset-0 z-50 print:hidden" role="dialog" aria-modal="true" aria-label="প্রোগ্রামের বিস্তারিত">
+                <div className="fixed inset-0 z-50 print:hidden" role="dialog" aria-modal="true" aria-label="Program details">
                     <motion.div
-                        className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]"
+                        className="absolute inset-0 bg-slate-900/30 backdrop-blur-[1px]"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
@@ -101,34 +106,36 @@ export default function EventDrawer({ eventId, meta, refreshKey, onClose, action
                         exit={{ x: "100%" }}
                         transition={{ type: "tween", duration: 0.22 }}
                     >
-                        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                            <span className="text-sm font-medium text-slate-500">প্রোগ্রামের বিস্তারিত</span>
-                            <button type="button" onClick={onClose} aria-label="বন্ধ করুন" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100">
-                                <X className="h-5 w-5" />
-                            </button>
-                        </div>
-                        <div className="flex-1 overflow-y-auto">
-                            {loading && !event ? (
-                                <DrawerSkeleton />
-                            ) : error ? (
-                                <div className="p-8 text-center">
-                                    <p className="text-sm text-red-600">{error}</p>
-                                    <button type="button" onClick={() => eventId && load(eventId)} className="mt-3 text-sm text-emerald-700 underline">
-                                        আবার চেষ্টা করুন
-                                    </button>
+                        {shown ? (
+                            <DrawerContent
+                                event={shown}
+                                meta={meta}
+                                actions={actions}
+                                onClose={onClose}
+                                onItemChanged={(item) => {
+                                    setEvent((ev) => ev && { ...ev, actionItems: ev.actionItems.map((i) => (i.id === item.id ? item : i)) });
+                                    actions.onActionItemChanged();
+                                }}
+                            />
+                        ) : (
+                            <>
+                                <div className="flex items-center justify-end border-b border-slate-100 px-4 py-3">
+                                    <CloseBtn onClose={onClose} />
                                 </div>
-                            ) : event ? (
-                                <DrawerBody
-                                    event={event}
-                                    meta={meta}
-                                    actions={actions}
-                                    onItemChanged={(item) => {
-                                        setEvent((ev) => ev && { ...ev, actionItems: ev.actionItems.map((i) => (i.id === item.id ? item : i)) });
-                                        actions.onActionItemChanged();
-                                    }}
-                                />
-                            ) : null}
-                        </div>
+                                <div className="flex-1 overflow-y-auto">
+                                    {error && !loading ? (
+                                        <div className="p-10 text-center">
+                                            <p className="text-sm text-red-600">{error}</p>
+                                            <button type="button" onClick={() => eventId && load(eventId)} className="mt-3 text-sm font-medium text-emerald-700 hover:underline">
+                                                Try again
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <DrawerSkeleton />
+                                    )}
+                                </div>
+                            </>
+                        )}
                     </motion.aside>
                 </div>
             )}
@@ -136,23 +143,37 @@ export default function EventDrawer({ eventId, meta, refreshKey, onClose, action
     );
 }
 
-function DrawerBody({
+function CloseBtn({ onClose }: { onClose(): void }) {
+    return (
+        <button type="button" onClick={onClose} aria-label="Close" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+            <X className="h-5 w-5" />
+        </button>
+    );
+}
+
+function DrawerContent({
     event: e,
     meta,
     actions,
+    onClose,
     onItemChanged,
 }: {
     event: NoticeEventDetailDTO;
     meta: NoticeBoardMeta;
     actions: DrawerActions;
+    onClose(): void;
     onItemChanged(item: ActionItemDTO): void;
 }) {
     const canManage = meta.canManage;
+    const cfg = kindOf(e);
+    const meeting = isMeeting(e);
     const color = e.category.color || "#64748b";
-    const phase = phaseOf(e, new Date());
-    const prio = PRIORITY_META[e.priority];
+    const status = statusChip(e, new Date());
+    const prio = e.status !== "cancelled" ? PRIORITY_META[e.priority] : null;
     const cancelled = e.status === "cancelled";
     const completed = e.status === "completed";
+    const scheduledMeeting = meeting && e.status === "scheduled";
+
     const [busyItem, setBusyItem] = useState<string | null>(null);
     const [showHistory, setShowHistory] = useState(false);
     const [editingMinutes, setEditingMinutes] = useState(false);
@@ -160,15 +181,14 @@ function DrawerBody({
     const link = typeof window !== "undefined" ? `${window.location.origin}/dashboard/notice-board?event=${e.id}` : undefined;
 
     const shareWhatsApp = () => {
-        const text = shareText(e, link);
-        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+        window.open(`https://wa.me/?text=${encodeURIComponent(shareText(e, link))}`, "_blank", "noopener,noreferrer");
     };
     const copyText = async () => {
         try {
             await navigator.clipboard.writeText(shareText(e, link));
-            toast.success("কপি হয়েছে");
+            toast.success("Copied to clipboard");
         } catch {
-            toast.error("কপি করা যায়নি");
+            toast.error("Couldn't copy");
         }
     };
 
@@ -178,326 +198,404 @@ function DrawerBody({
             const { item: updated } = await noticeBoardApi.setActionItemDone(item.id, !item.done);
             onItemChanged({ ...item, ...updated });
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : "আপডেট করা যায়নি");
+            toast.error(err instanceof Error && err.message ? err.message : "Couldn't update the task");
         } finally {
             setBusyItem(null);
         }
     };
 
+    const showLocation = cfg.location && !!e.location;
+    const showLink = !!cfg.link && !!e.onlineLink;
+    const people = cfg.responsible ? e.assignees : [];
+    const showMinutesBlock = meeting || !!e.minutes || e.actionItems.length > 0;
+    const openItems = e.actionItems.filter((i) => !i.done).length;
+
     return (
-        <div className="space-y-5 p-4 sm:p-5">
-            {/* Title block */}
-            <div className="rounded-xl border-l-4 p-3" style={{ borderColor: color, backgroundColor: tint(color, 7) }}>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium" style={{ backgroundColor: tint(color, 18), color }}>
-                        {e.category.icon} {e.category.name}
-                    </span>
-                    {e.pinned && <span className="text-amber-600">📌 পিন করা</span>}
-                    {e.seriesId && <span className="text-slate-500">🔁 পুনরাবৃত্ত</span>}
-                    {prio && <span className={cn("rounded-full border px-2 py-0.5 font-semibold", prio.cls)}>{prio.label}</span>}
-                    {completed && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">✅ সম্পন্ন</span>}
-                    {cancelled && <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 font-semibold text-red-700">❌ বাতিল</span>}
-                    {!cancelled && !completed && (
-                        <span className={cn("rounded-full border px-2 py-0.5 font-medium", phaseChipClass(phase))}>{bnPhaseLabel(phase)}</span>
-                    )}
+        <>
+            {/* Top bar: actions */}
+            <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2.5">
+                {canManage && (
+                    <button
+                        type="button"
+                        onClick={() => actions.onEdit(e)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                    </button>
+                )}
+                {canManage && scheduledMeeting && (
+                    <button
+                        type="button"
+                        onClick={() => actions.onComplete(e)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-medium text-white hover:bg-emerald-700"
+                    >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Complete
+                    </button>
+                )}
+                {canManage && (completed || cancelled) && (
+                    <button
+                        type="button"
+                        onClick={() => actions.onReopen(e)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                    </button>
+                )}
+                <ActionMenu
+                    align="left"
+                    width="w-56"
+                    items={[
+                        canManage && { label: "Duplicate", icon: <Copy className="h-4 w-4" />, onSelect: () => actions.onDuplicate(e) },
+                        canManage && {
+                            label: e.pinned ? "Unpin" : "Pin to top",
+                            icon: e.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
+                            onSelect: () => actions.onPin(e),
+                        },
+                        canManage && scheduledMeeting && { label: "Cancel meeting", icon: <XCircle className="h-4 w-4" />, onSelect: () => actions.onCancel(e) },
+                        "divider",
+                        { label: "Add to calendar", icon: <CalendarPlus className="h-4 w-4" />, href: noticeBoardApi.icsUrl(e.id) },
+                        { label: "Share on WhatsApp", icon: <MessageCircle className="h-4 w-4" />, onSelect: shareWhatsApp },
+                        { label: "Copy as text", icon: <ClipboardCopy className="h-4 w-4" />, onSelect: copyText },
+                        canManage && "divider",
+                        canManage && { label: "Delete", icon: <Trash2 className="h-4 w-4" />, onSelect: () => actions.onDelete(e), danger: true },
+                    ]}
+                />
+                <div className="ml-auto">
+                    <CloseBtn onClose={onClose} />
                 </div>
-                <h2 className={cn("no-gradient mt-2 text-xl font-bold text-slate-900", cancelled && "line-through decoration-red-400 text-slate-500")}>
-                    {e.title}
-                </h2>
-                {cancelled && e.cancelReason && <p className="mt-1 text-sm text-red-600">বাতিলের কারণ: {e.cancelReason}</p>}
             </div>
 
-            {/* Manager actions */}
-            {canManage && (
-                <div className="flex flex-wrap gap-2">
-                    <ActionBtn icon={<Pencil className="h-4 w-4" />} onClick={() => actions.onEdit(e)}>এডিট / Adjust</ActionBtn>
-                    <ActionBtn icon={<Copy className="h-4 w-4" />} onClick={() => actions.onDuplicate(e)}>ডুপ্লিকেট</ActionBtn>
-                    <ActionBtn icon={e.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />} onClick={() => actions.onPin(e)}>
-                        {e.pinned ? "আনপিন" : "পিন"}
-                    </ActionBtn>
-                    {isMeeting(e) && e.status === "scheduled" && (
-                        <>
-                            <ActionBtn tone="green" icon={<CheckCircle2 className="h-4 w-4" />} onClick={() => actions.onComplete(e)}>সম্পন্ন</ActionBtn>
-                            <ActionBtn tone="red" icon={<XCircle className="h-4 w-4" />} onClick={() => actions.onCancel(e)}>বাতিল</ActionBtn>
-                        </>
+            <div className="flex-1 overflow-y-auto">
+                {/* Title */}
+                <div className="px-5 pb-4 pt-5 sm:px-6">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-[13px] font-medium" style={{ color }}>
+                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+                            {e.category.name}
+                        </span>
+                        <span className={cn(CHIP, status.cls)}>{status.label}</span>
+                        {prio && <span className={cn(CHIP, prio.cls)}>{prio.label}</span>}
+                        {e.pinned && (
+                            <span className="inline-flex items-center gap-1 text-amber-600">
+                                <Pin className="h-3 w-3 fill-amber-400" /> Pinned
+                            </span>
+                        )}
+                    </div>
+                    <h2
+                        className={cn(
+                            "no-gradient mt-2 text-xl font-semibold leading-snug text-slate-900",
+                            cancelled && "text-slate-500 line-through decoration-slate-400",
+                        )}
+                    >
+                        {e.title}
+                    </h2>
+                    {cancelled && e.cancelReason && (
+                        <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                            <span className="font-medium">Cancelled:</span> {e.cancelReason}
+                        </p>
                     )}
-                    {isMeeting(e) && completed && !editingMinutes && (
-                        <ActionBtn icon={<Pencil className="h-4 w-4" />} onClick={() => setEditingMinutes(true)}>
-                            {e.minutes ? "মিনিটস এডিট" : "মিনিটস যোগ করুন"}
-                        </ActionBtn>
-                    )}
-                    {(completed || cancelled) && (
-                        <ActionBtn icon={<RotateCcw className="h-4 w-4" />} onClick={() => actions.onReopen(e)}>আবার চালু</ActionBtn>
-                    )}
-                    <ActionBtn tone="red" icon={<Trash2 className="h-4 w-4" />} onClick={() => actions.onDelete(e)}>মুছুন</ActionBtn>
                 </div>
-            )}
 
-            {/* Facts */}
-            <dl className="grid gap-3 text-sm">
-                <Fact label="🗓️ সময়">{rangeText(e)}{e.allDay && <span className="ml-1 text-xs text-slate-400">(সারাদিন)</span>}</Fact>
-                {e.location && <Fact label="📍 স্থান">{e.location}</Fact>}
-                {e.onlineLink && (
-                    <Fact label="🔗 অনলাইন লিংক">
-                        <a href={e.onlineLink} target="_blank" rel="noopener noreferrer" className="break-all text-blue-600 hover:underline">{e.onlineLink}</a>
-                    </Fact>
-                )}
-                {e.batches.length > 0 && (
-                    <Fact label="🎓 ব্যাচ">
-                        <div className="flex flex-wrap gap-1">
-                            {e.batches.map((b) => <span key={b.id} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">{b.name}</span>)}
-                        </div>
-                    </Fact>
-                )}
-                {e.assignees.length > 0 && <Fact label="👤 দায়িত্বপ্রাপ্ত">{e.assignees.map((a) => a.displayName).join(", ")}</Fact>}
-                {e.series && (
-                    <Fact label="🔁 পুনরাবৃত্তি">
-                        {e.series.frequency === "weekly" ? "সাপ্তাহিক" : "মাসিক"}
-                        {e.series.interval > 1 && ` (প্রতি ${bn(e.series.interval)} ${e.series.frequency === "weekly" ? "সপ্তাহে" : "মাসে"})`}
-                        {` · ${bnDate(new Date(`${e.series.untilDate}T00:00:00+06:00`), true)} পর্যন্ত`}
-                    </Fact>
-                )}
-            </dl>
+                <div className="divide-y divide-slate-100 border-t border-slate-100">
+                    {/* When */}
+                    <Row label="When">
+                        <p className="text-slate-800">
+                            {rangeText(e)}
+                            {e.allDay && <span className="ml-1.5 text-xs text-slate-400">All day</span>}
+                        </p>
+                        {e.series && (
+                            <p className="mt-0.5 text-xs text-slate-500">
+                                Repeats {e.series.interval > 1 ? `every ${e.series.interval} ${e.series.frequency === "weekly" ? "weeks" : "months"}` : e.series.frequency}
+                                {` until ${enDate(keyDate(e.series.untilDate), true)}`}
+                            </p>
+                        )}
+                    </Row>
 
-            {/* Share / calendar */}
-            <div className="flex flex-wrap gap-2">
-                <a
-                    href={noticeBoardApi.icsUrl(e.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                    <CalendarPlus className="h-4 w-4" /> ক্যালেন্ডারে যোগ করুন
-                </a>
-                <button
-                    type="button"
-                    onClick={shareWhatsApp}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#1ebe5a]"
-                >
-                    💬 WhatsApp-এ শেয়ার
-                </button>
-                <button
-                    type="button"
-                    onClick={copyText}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                    <ClipboardCopy className="h-4 w-4" /> কপি
-                </button>
-            </div>
-
-            {/* Description */}
-            {e.description && (
-                <Section title="বিবরণ">
-                    <div
-                        className={RICH_CLS}
-                        // Description is sanitized on write by the API.
-                        dangerouslySetInnerHTML={{ __html: e.description }}
-                    />
-                </Section>
-            )}
-
-            {/* Attachments */}
-            {e.attachments.length > 0 && (
-                <Section title={`📎 সংযুক্তি (${bn(e.attachments.length)})`}>
-                    <ul className="space-y-1.5">
-                        {e.attachments.map((a) => (
-                            <li key={a.id}>
+                    {/* Where */}
+                    {(showLocation || showLink) && (
+                        <Row label={kindConfig(e.category.kind).location ? "Where" : "Link"}>
+                            {showLocation && (
+                                <p className="flex items-start gap-1.5 text-slate-800">
+                                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /> {e.location}
+                                </p>
+                            )}
+                            {showLink && (
                                 <a
-                                    href={a.url}
+                                    href={e.onlineLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
+                                    className={cn("flex items-start gap-1.5 text-blue-600 hover:underline", showLocation && "mt-1.5")}
                                 >
-                                    <Download className="h-4 w-4 shrink-0 text-slate-400" />
-                                    <span className="min-w-0 flex-1 truncate text-slate-800">{a.fileName}</span>
-                                    <span className="shrink-0 text-xs text-slate-400">{fileSize(a.size)}</span>
+                                    <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
+                                    <span className="min-w-0">
+                                        <span className="font-medium">{cfg.link!.label}</span>
+                                        <span className="block break-all text-xs text-slate-500">{e.onlineLink}</span>
+                                    </span>
                                 </a>
-                            </li>
-                        ))}
-                    </ul>
-                </Section>
-            )}
-
-            {/* Minutes */}
-            {editingMinutes && (
-                <Section title="📝 মিনিটস এডিট">
-                    <MinutesEditor
-                        event={e}
-                        mode="save"
-                        onSaved={(saved) => {
-                            setEditingMinutes(false);
-                            actions.onMinutesSaved(saved);
-                        }}
-                        onCancel={() => setEditingMinutes(false)}
-                    />
-                </Section>
-            )}
-            {e.minutes && !editingMinutes && (
-                <Section title="📝 মিটিং মিনিটস">
-                    {e.minutes.discussion && (
-                        <div className="mb-3">
-                            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">আলোচনা</p>
-                            {/* Minutes are sanitized on write by the API. */}
-                            <div className={RICH_CLS} dangerouslySetInnerHTML={{ __html: e.minutes.discussion }} />
-                        </div>
+                            )}
+                        </Row>
                     )}
-                    {e.minutes.decisions && (
-                        <div className="mb-2">
-                            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">সিদ্ধান্ত</p>
-                            <div className={RICH_CLS} dangerouslySetInnerHTML={{ __html: e.minutes.decisions }} />
-                        </div>
+
+                    {/* Batches */}
+                    {e.batches.length > 0 && (
+                        <Row label="Batches">
+                            <div className="flex flex-wrap gap-1.5">
+                                {e.batches.map((b) => (
+                                    <span key={b.id} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">{b.name}</span>
+                                ))}
+                            </div>
+                        </Row>
                     )}
-                    <p className="text-xs text-slate-400">
-                        লিখেছেন {e.minutes.recordedByName || "—"} · {bnDateTime(e.minutes.updatedAt)}
-                        {e.minutes.emailedAt && ` · ইমেইল পাঠানো হয়েছে ${bnDateTime(e.minutes.emailedAt)}`}
-                    </p>
-                </Section>
-            )}
 
-            {/* Action items */}
-            {e.actionItems.length > 0 && (
-                <Section title={`☑️ করণীয় (${bn(e.actionItems.filter((i) => !i.done).length)}/${bn(e.actionItems.length)} বাকি)`}>
-                    <ul className="space-y-1.5">
-                        {e.actionItems.map((it) => {
-                            const mine = it.assignee?.id === meta.me.id;
-                            const canTick = canManage || mine;
-                            return (
-                                <li key={it.id} className={cn("flex items-start gap-2 rounded-lg border px-2.5 py-2", mine ? "border-emerald-200 bg-emerald-50/40" : "border-slate-100")}>
-                                    <button
-                                        type="button"
-                                        disabled={!canTick || busyItem === it.id}
-                                        onClick={() => toggleItem(it)}
-                                        aria-label={it.done ? "অসম্পন্ন করুন" : "সম্পন্ন করুন"}
-                                        className={cn("mt-0.5", canTick ? "hover:text-emerald-600" : "cursor-not-allowed opacity-50", it.done ? "text-emerald-600" : "text-slate-400")}
-                                    >
-                                        {it.done ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5" />}
-                                    </button>
-                                    <div className="min-w-0 flex-1">
-                                        <p className={cn("text-sm", it.done ? "text-slate-400 line-through" : "text-slate-800")}>{it.task}</p>
-                                        <p className="text-xs text-slate-500">
-                                            {it.assignee ? `👤 ${it.assignee.displayName}${mine ? " (আপনি)" : ""}` : "👤 —"}
-                                            {it.dueDate && ` · ⏰ ${bnDate(new Date(`${it.dueDate}T00:00:00+06:00`))}`}
-                                        </p>
-                                    </div>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </Section>
-            )}
-
-            {/* Recipients (managers) */}
-            {canManage && e.emailEnabled && (
-                <Section title={`📧 ইমেইল প্রাপক (${bn(e.recipients.length || e.recipientCount)})`}>
-                    {e.recipients.length ? (
-                        <div className="flex flex-wrap gap-1">
-                            {e.recipients.map((r) => <span key={r.id} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{r.displayName}</span>)}
-                        </div>
-                    ) : (
-                        <p className="text-sm text-slate-500">কোনো প্রাপক নেই</p>
-                    )}
-                </Section>
-            )}
-            {canManage && !e.emailEnabled && <p className="text-xs text-slate-400">📧 এই প্রোগ্রামের ইমেইল বন্ধ আছে</p>}
-
-            {/* History */}
-            {e.history.length > 0 && (
-                <Section
-                    title={
-                        <button type="button" onClick={() => setShowHistory((s) => !s)} className="inline-flex items-center gap-1.5">
-                            <History className="h-4 w-4" /> পরিবর্তনের ইতিহাস ({bn(e.history.length)}) <span className="text-xs text-slate-400">{showHistory ? "▲" : "▼"}</span>
-                        </button>
-                    }
-                >
-                    {showHistory && (
-                        <ol className="relative space-y-3 border-l border-slate-200 pl-4">
-                            {e.history.map((h) => {
-                                const rows = historyChanges(h.changes);
-                                return (
-                                    <li key={h.id} className="relative text-sm">
-                                        <span className="absolute -left-[22px] top-1.5 h-2.5 w-2.5 rounded-full bg-slate-300" aria-hidden />
-                                        <p className="text-slate-800">
-                                            <span className="font-medium">{historyLabel(h.action)}</span>
-                                            <span className="text-slate-500"> — {h.actorName || "—"}</span>
-                                        </p>
-                                        <p className="text-xs text-slate-400">{bnDateTime(h.createdAt)}</p>
-                                        {rows.length > 0 && (
-                                            <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
-                                                {rows.map((r) => (
-                                                    <li key={r.field}>
-                                                        <span className="text-slate-500">{fieldLabel(r.field)}:</span>{" "}
-                                                        {r.from !== undefined && <><span className="line-through decoration-slate-400">{r.from}</span> → </>}
-                                                        <span className="font-medium">{r.to}</span>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        )}
+                    {/* Responsible */}
+                    {people.length > 0 && (
+                        <Row label="Responsible">
+                            <ul className="flex flex-wrap gap-x-4 gap-y-2">
+                                {people.map((a) => (
+                                    <li key={a.id} className="inline-flex items-center gap-2 text-slate-800">
+                                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
+                                            {initials(a.displayName)}
+                                        </span>
+                                        {a.displayName}
+                                        {a.id === meta.me.id && <span className="text-xs text-slate-400">(you)</span>}
                                     </li>
-                                );
-                            })}
-                        </ol>
+                                ))}
+                            </ul>
+                        </Row>
                     )}
-                </Section>
-            )}
 
-            <div className="border-t border-slate-100 pt-3 text-xs text-slate-400">
-                <p>তৈরি করেছেন {e.createdByName || "—"} · {bnDateTime(e.createdAt)}</p>
-                {e.updatedByName && e.updatedAt !== e.createdAt && <p>সর্বশেষ আপডেট {e.updatedByName} · {bnDateTime(e.updatedAt)}</p>}
+                    {/* Description */}
+                    {e.description && (
+                        <Block title="Description">
+                            {/* Description is sanitized on write by the API. */}
+                            <div className={RICH_CLS} dangerouslySetInnerHTML={{ __html: e.description }} />
+                        </Block>
+                    )}
+
+                    {/* Attachments */}
+                    {e.attachments.length > 0 && (
+                        <Block title="Attachments" count={e.attachments.length}>
+                            <ul className="space-y-1.5">
+                                {e.attachments.map((a) => (
+                                    <li key={a.id}>
+                                        <a
+                                            href={a.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="flex items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm transition-colors hover:bg-slate-50"
+                                        >
+                                            <Download className="h-4 w-4 shrink-0 text-slate-400" />
+                                            <span className="min-w-0 flex-1 truncate text-slate-800">{a.fileName}</span>
+                                            <span className="shrink-0 text-xs text-slate-400">{fileSize(a.size)}</span>
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Block>
+                    )}
+
+                    {/* Minutes & action items */}
+                    {showMinutesBlock && (completed || e.minutes || e.actionItems.length > 0 || editingMinutes) && (
+                        <Block
+                            title="Minutes & action items"
+                            action={
+                                canManage && meeting && completed && !editingMinutes ? (
+                                    <button type="button" onClick={() => setEditingMinutes(true)} className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline">
+                                        <Pencil className="h-3 w-3" /> {e.minutes ? "Edit minutes" : "Add minutes"}
+                                    </button>
+                                ) : null
+                            }
+                        >
+                            {editingMinutes ? (
+                                <MinutesEditor
+                                    event={e}
+                                    mode="save"
+                                    onSaved={(saved) => {
+                                        setEditingMinutes(false);
+                                        actions.onMinutesSaved(saved);
+                                    }}
+                                    onCancel={() => setEditingMinutes(false)}
+                                />
+                            ) : (
+                                <div className="space-y-4">
+                                    {e.minutes ? (
+                                        <div className="space-y-3">
+                                            {e.minutes.discussion && (
+                                                <div>
+                                                    <p className="mb-1 text-xs font-medium text-slate-500">Discussion</p>
+                                                    {/* Minutes are sanitized on write by the API. */}
+                                                    <div className={RICH_CLS} dangerouslySetInnerHTML={{ __html: e.minutes.discussion }} />
+                                                </div>
+                                            )}
+                                            {e.minutes.decisions && (
+                                                <div>
+                                                    <p className="mb-1 text-xs font-medium text-slate-500">Decisions</p>
+                                                    <div className={RICH_CLS} dangerouslySetInnerHTML={{ __html: e.minutes.decisions }} />
+                                                </div>
+                                            )}
+                                            <p className="text-xs text-slate-400">
+                                                Recorded by {e.minutes.recordedByName || "—"} · {enDateTime(e.minutes.updatedAt)}
+                                                {e.minutes.emailedAt && ` · Emailed ${enDateTime(e.minutes.emailedAt)}`}
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        completed && <p className="text-sm text-slate-400">No minutes recorded.</p>
+                                    )}
+
+                                    {e.actionItems.length > 0 && (
+                                        <div>
+                                            <p className="mb-1.5 text-xs font-medium text-slate-500">
+                                                Action items · {openItems} of {e.actionItems.length} open
+                                            </p>
+                                            <ul className="space-y-1.5">
+                                                {e.actionItems.map((it) => {
+                                                    const mine = it.assignee?.id === meta.me.id;
+                                                    const canTick = canManage || mine;
+                                                    return (
+                                                        <li
+                                                            key={it.id}
+                                                            className={cn(
+                                                                "flex items-start gap-2.5 rounded-lg border px-3 py-2",
+                                                                mine && !it.done ? "border-emerald-200 bg-emerald-50/40" : "border-slate-100",
+                                                            )}
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                disabled={!canTick || busyItem === it.id}
+                                                                onClick={() => toggleItem(it)}
+                                                                aria-label={it.done ? `Mark "${it.task}" as not done` : `Mark "${it.task}" as done`}
+                                                                className={cn(
+                                                                    "mt-0.5",
+                                                                    canTick ? "hover:text-emerald-600" : "cursor-not-allowed opacity-50",
+                                                                    it.done ? "text-emerald-600" : "text-slate-400",
+                                                                )}
+                                                            >
+                                                                {it.done ? <CheckSquare className="h-[18px] w-[18px]" /> : <Square className="h-[18px] w-[18px]" />}
+                                                            </button>
+                                                            <div className="min-w-0 flex-1">
+                                                                <p className={cn("text-sm", it.done ? "text-slate-400 line-through" : "text-slate-800")}>{it.task}</p>
+                                                                <p className="text-xs text-slate-500">
+                                                                    {it.assignee ? `${it.assignee.displayName}${mine ? " (you)" : ""}` : "Unassigned"}
+                                                                    {it.dueDate && ` · Due ${enDate(keyDate(it.dueDate))}`}
+                                                                </p>
+                                                            </div>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </Block>
+                    )}
+
+                    {/* Recipients (managers) */}
+                    {canManage && (
+                        <Block title="Email recipients" count={e.emailEnabled ? e.recipients.length || e.recipientCount : undefined}>
+                            {!e.emailEnabled ? (
+                                <p className="flex items-center gap-1.5 text-sm text-slate-400">
+                                    <Mail className="h-4 w-4" /> Email is off for this program
+                                </p>
+                            ) : e.recipients.length ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {e.recipients.map((r) => (
+                                        <span key={r.id} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{r.displayName}</span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-sm text-slate-400">No recipients</p>
+                            )}
+                        </Block>
+                    )}
+
+                    {/* History */}
+                    {e.history.length > 0 && (
+                        <div className="px-5 py-3 sm:px-6">
+                            <button
+                                type="button"
+                                onClick={() => setShowHistory((s) => !s)}
+                                aria-expanded={showHistory}
+                                className="flex w-full items-center gap-2 text-left text-sm font-medium text-slate-600 hover:text-slate-900"
+                            >
+                                History
+                                <span className="text-xs font-normal text-slate-400">{e.history.length}</span>
+                                <ChevronDown className={cn("ml-auto h-4 w-4 text-slate-400 transition-transform", showHistory && "rotate-180")} />
+                            </button>
+                            {showHistory && (
+                                <ol className="relative mt-3 space-y-3 border-l border-slate-200 pl-4">
+                                    {e.history.map((h) => {
+                                        const rows = historyChanges(h.changes);
+                                        return (
+                                            <li key={h.id} className="relative text-sm">
+                                                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-slate-300" aria-hidden />
+                                                <p className="text-slate-800">
+                                                    <span className="font-medium">{historyLabel(h.action)}</span>
+                                                    <span className="text-slate-500"> · {h.actorName || "—"}</span>
+                                                </p>
+                                                <p className="text-xs text-slate-400">{enDateTime(h.createdAt)}</p>
+                                                {rows.length > 0 && (
+                                                    <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
+                                                        {rows.map((r) => (
+                                                            <li key={r.field}>
+                                                                <span className="text-slate-500">{fieldLabel(r.field)}:</span>{" "}
+                                                                {r.from !== undefined && (
+                                                                    <>
+                                                                        <span className="line-through decoration-slate-400">{r.from}</span> →{" "}
+                                                                    </>
+                                                                )}
+                                                                <span className="font-medium">{r.to}</span>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
+                                </ol>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                <div className="space-y-0.5 border-t border-slate-100 px-5 py-4 text-xs text-slate-400 sm:px-6">
+                    <p>Created by {e.createdByName || "—"} · {enDateTime(e.createdAt)}</p>
+                    {e.updatedByName && e.updatedAt !== e.createdAt && <p>Last updated by {e.updatedByName} · {enDateTime(e.updatedAt)}</p>}
+                </div>
             </div>
+        </>
+    );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="grid grid-cols-[6.5rem_1fr] gap-3 px-5 py-3 text-sm sm:px-6">
+            <p className="pt-px text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p>
+            <div className="min-w-0">{children}</div>
         </div>
     );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Block({ title, count, action, children }: { title: string; count?: number; action?: ReactNode; children: ReactNode }) {
     return (
-        <div className="grid grid-cols-[7.5rem_1fr] gap-2">
-            <dt className="text-slate-500">{label}</dt>
-            <dd className="min-w-0 text-slate-800">{children}</dd>
-        </div>
-    );
-}
-
-function Section({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
-    return (
-        <section>
-            <h3 className="no-gradient mb-2 text-sm font-semibold text-slate-800">{title}</h3>
+        <section className="px-5 py-4 sm:px-6">
+            <div className="mb-2 flex items-center gap-2">
+                <h3 className="no-gradient text-xs font-medium uppercase tracking-wide text-slate-400">{title}</h3>
+                {count !== undefined && <span className="text-xs text-slate-400">· {count}</span>}
+                {action && <div className="ml-auto">{action}</div>}
+            </div>
             {children}
         </section>
     );
 }
 
-function ActionBtn({
-    children,
-    icon,
-    onClick,
-    tone = "plain",
-}: {
-    children: React.ReactNode;
-    icon: React.ReactNode;
-    onClick(): void;
-    tone?: "plain" | "green" | "red";
-}) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium",
-                tone === "green" && "bg-emerald-600 text-white hover:bg-emerald-700",
-                tone === "red" && "border border-red-200 text-red-600 hover:bg-red-50",
-                tone === "plain" && "border border-slate-200 text-slate-700 hover:bg-slate-50",
-            )}
-        >
-            {icon}
-            {children}
-        </button>
-    );
-}
-
 function DrawerSkeleton() {
     return (
-        <div className="space-y-4 p-5">
-            <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-slate-200" />
-            <div className="h-4 w-1/2 animate-pulse rounded bg-slate-200" />
+        <div className="space-y-4 p-6" aria-busy="true" aria-label="Loading">
+            <div className="h-3 w-24 animate-pulse rounded bg-slate-200" />
+            <div className="h-6 w-3/4 animate-pulse rounded bg-slate-200" />
+            <div className="h-4 w-1/2 animate-pulse rounded bg-slate-100" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
             <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
         </div>
     );

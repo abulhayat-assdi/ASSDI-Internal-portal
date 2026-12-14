@@ -142,3 +142,50 @@ export function bnPhaseLabel(info: PhaseInfo): string {
     }
     return "শেষ হয়েছে";
 }
+
+// ── English formatting (the board UI is English; emails stay Bangla) ──────
+
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const EN_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const EN_WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "20 Dec" (+ " 2026" when withYear), in Dhaka. */
+export function enDate(d: Date, withYear = false): string {
+    const [y, m, day] = dhakaDateKey(d).split("-").map(Number);
+    return `${day} ${EN_MONTHS[m - 1]}${withYear ? ` ${y}` : ""}`;
+}
+
+export function enWeekday(d: Date, short = false): string {
+    const i = weekdayOfKey(dhakaDateKey(d));
+    return short ? EN_WEEKDAYS_SHORT[i] : EN_WEEKDAYS[i];
+}
+
+/** "10:00 AM", in Dhaka. */
+export function enTime(d: Date): string {
+    const [h, m] = dhakaTime(d).split(":").map(Number);
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${h12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "10 Dec – 17 Dec", "20 Dec, 10:00 AM – 1:00 PM", "20 Dec, 10:00 AM". */
+export function enRange({ startAt, endAt, allDay }: TimeRange): string {
+    const sameDay = !endAt || dhakaDateKey(startAt) === dhakaDateKey(endAt);
+    if (allDay) return sameDay ? enDate(startAt) : `${enDate(startAt)} – ${enDate(endAt!)}`;
+    if (!endAt) return `${enDate(startAt)}, ${enTime(startAt)}`;
+    if (sameDay) return `${enDate(startAt)}, ${enTime(startAt)} – ${enTime(endAt)}`;
+    return `${enDate(startAt)}, ${enTime(startAt)} – ${enDate(endAt)}, ${enTime(endAt)}`;
+}
+
+/** Status chip text: "Today", "Tomorrow", "In 5 days", "Ongoing · ends today", "Ongoing · 3 days left", "Ended". */
+export function enPhaseLabel(info: PhaseInfo): string {
+    if (info.phase === "upcoming") {
+        if (info.daysUntilStart === 0) return "Today";
+        if (info.daysUntilStart === 1) return "Tomorrow";
+        return `In ${info.daysUntilStart ?? 0} days`;
+    }
+    if (info.phase === "ongoing") {
+        if (!info.daysLeft) return "Ongoing · ends today";
+        return `Ongoing · ${info.daysLeft} day${info.daysLeft === 1 ? "" : "s"} left`;
+    }
+    return "Ended";
+}

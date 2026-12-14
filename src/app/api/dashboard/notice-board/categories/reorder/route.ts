@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
         const unique = [...new Set(ids)];
         await inCourse(user.courseId, async (tx) => {
             const found = await tx.noticeCategory.count({ where: { courseId: user.courseId, id: { in: unique } } });
-            if (found !== unique.length) throw badRequest("একটি ক্যাটাগরি পাওয়া যায়নি।");
+            if (found !== unique.length) throw badRequest("A category was not found.");
             for (let i = 0; i < unique.length; i++) {
                 await tx.noticeCategory.update({ where: { id: unique[i] }, data: { sortOrder: (i + 1) * 10 } });
             }

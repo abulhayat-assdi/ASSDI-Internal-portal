@@ -1,10 +1,12 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
+import { kindConfig } from "../kinds";
 import type { ActionItemDTO } from "../types";
 import type { PendingNotice } from "./dispatch";
 import { conflict, forbidden, notFound } from "./errors";
 import { loadEventDTO, recordHistory, type Actor, type UpdateResult } from "./events";
+import { MEETINGS_ONLY } from "./kindRules";
 import { toActionItemDTO } from "./mappers";
 import { loadStaff } from "./refs";
 import type { MinutesBody } from "./schemas";
@@ -58,7 +60,7 @@ async function writeMinutes(tx: Tx, courseId: string, eventId: string, body: Min
 async function loadMeetingEvent(tx: Tx, courseId: string, id: string) {
     const event = await tx.noticeEvent.findFirst({ where: { id, courseId }, include: { category: true } });
     if (!event) throw notFound();
-    if (!event.category.isMeeting) throw conflict("শুধু মিটিং ক্যাটাগরির প্রোগ্রামে এই কাজ করা যায়।");
+    if (!kindConfig(event.category.kind).meetingActions) throw conflict(MEETINGS_ONLY);
     return event;
 }
 
@@ -68,8 +70,8 @@ function minutesNotice(sendEmail: boolean | undefined, emailEnabled: boolean, ev
 
 export async function completeMeeting(tx: Tx, courseId: string, id: string, body: MinutesBody, actor: Actor): Promise<UpdateResult> {
     const event = await loadMeetingEvent(tx, courseId, id);
-    if (event.status === "cancelled") throw conflict("বাতিল করা মিটিং সম্পন্ন করা যায় না, আগে পুনরায় চালু করুন।");
-    if (event.status === "completed") throw conflict("মিটিংটি ইতিমধ্যে সম্পন্ন হয়েছে।");
+    if (event.status === "cancelled") throw conflict("A cancelled meeting can't be completed. Reopen it first.");
+    if (event.status === "completed") throw conflict("This meeting is already completed.");
     const summary = await writeMinutes(tx, courseId, id, body, actor);
     await tx.noticeEvent.update({
         where: { id },
@@ -108,8 +110,8 @@ export async function setActionItemDone(
     canManage: boolean,
 ): Promise<ActionItemDTO> {
     const item = await tx.meetingActionItem.findFirst({ where: { id: itemId, courseId } });
-    if (!item) throw notFound("কাজটি পাওয়া যায়নি।");
-    if (!canManage && item.assigneeId !== actor.id) throw forbidden("শুধু যাকে কাজটি দেওয়া হয়েছে তিনি বা ম্যানেজার এটি বদলাতে পারেন।");
+    if (!item) throw notFound("Task not found.");
+    if (!canManage && item.assigneeId !== actor.id) throw forbidden("Only the person assigned or a manager can change this task.");
     const updated = await tx.meetingActionItem.update({
         where: { id: itemId },
         data: done ? { done: true, doneAt: new Date(), doneById: actor.id } : { done: false, doneAt: null, doneById: null },

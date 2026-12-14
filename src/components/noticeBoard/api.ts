@@ -22,7 +22,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
         headers: isForm ? init?.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new NoticeBoardError(data?.error || "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।", res.status);
+    if (!res.ok) throw new NoticeBoardError(data?.error || "Something went wrong. Please try again.", res.status);
     return data as T;
 }
 

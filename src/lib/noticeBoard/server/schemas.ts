@@ -1,9 +1,17 @@
-/** Request body schemas (zod). Messages are Bangla and shown to the user. */
+/** Request body schemas (zod). Messages are English and shown to the user. */
+import { NOTICE_KINDS } from "../kinds";
 import { z } from "zod";
 import { badRequest } from "./errors";
 
-const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "তারিখ সঠিক নয়।" });
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "সময় সঠিক নয়।" });
+/** Our own messages: parseBody shows these as-is; zod's built-in ones become a generic line. */
+const OWN_MESSAGES = new Set<string>();
+function msg(message: string): { message: string } {
+    OWN_MESSAGES.add(message);
+    return { message };
+}
+
+const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg("Invalid date."));
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, msg("Invalid time."));
 const id = z.string().min(1).max(64);
 const ids = z.array(id).max(500);
 
@@ -23,9 +31,9 @@ export const recurrenceSchema = z.object({
 });
 
 const eventFields = {
-    title: z.string().trim().min(1, { message: "শিরোনাম দিন।" }).max(300, { message: "শিরোনাম অনেক বড়।" }),
-    description: z.string().max(100_000, { message: "বিবরণ অনেক বড়।" }).optional(),
-    categoryId: id,
+    title: z.string().trim().min(1, msg("Enter a title.")).max(300, msg("The title is too long.")),
+    description: z.string().max(100_000, msg("The description is too long.")).optional(),
+    categoryId: z.string().min(1, msg("Choose a category.")).max(64),
     startDate: dateKey,
     startTime: time.nullable().optional().or(z.literal("").transform(() => null)),
     endDate: dateKey.nullable().optional().or(z.literal("").transform(() => null)),
@@ -35,7 +43,7 @@ const eventFields = {
         .string()
         .trim()
         .max(1000)
-        .refine((v) => v === "" || /^https?:\/\//i.test(v), { message: "অনলাইন লিংক http:// বা https:// দিয়ে শুরু হতে হবে।" })
+        .refine((v) => v === "" || /^https?:\/\//i.test(v), msg("The link must start with http:// or https://."))
         .optional(),
     priority: z.enum(["normal", "important", "urgent"]).optional(),
     pinned: z.boolean().optional(),
@@ -61,7 +69,7 @@ export type UpdateEventBody = z.infer<typeof updateEventSchema>;
 
 export const actionItemSchema = z.object({
     id: id.optional(),
-    task: z.string().trim().min(1, { message: "কাজের বিবরণ দিন।" }).max(1000),
+    task: z.string().trim().min(1, msg("Describe the task.")).max(1000),
     assigneeId: id.nullable().optional(),
     dueDate: dateKey.nullable().optional().or(z.literal("").transform(() => null)),
 });
@@ -87,31 +95,32 @@ export const conflictSchema = z.object({
     userIds: ids.optional().default([]),
 });
 
-const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { message: "রং সঠিক নয় (যেমন #16a34a)।" });
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, msg("Invalid color (e.g. #16a34a)."));
 export const categorySchema = z.object({
-    name: z.string().trim().min(1, { message: "ক্যাটাগরির নাম দিন।" }).max(60, { message: "নাম অনেক বড়।" }),
+    name: z.string().trim().min(1, msg("Enter a category name.")).max(60, msg("The name is too long.")),
     color: hexColor,
     icon: z.string().trim().min(1).max(16),
-    isMeeting: z.boolean().optional(),
+    /** Form type (src/lib/noticeBoard/kinds.ts). isMeeting is derived from it. */
+    kind: z.enum(NOTICE_KINDS).optional(),
 });
 export const categoryPatchSchema = categorySchema.partial().extend({ archived: z.boolean().optional() });
 export const reorderSchema = z.object({ ids: z.array(id).min(1).max(200) });
 
 export const templateStepSchema = z.object({
-    title: z.string().trim().min(1, { message: "ধাপের শিরোনাম দিন।" }).max(300),
-    categoryId: id,
-    durationDays: z.number().int().min(1, { message: "সময়কাল কমপক্ষে ১ দিন।" }).max(366),
+    title: z.string().trim().min(1, msg("Enter a step title.")).max(300),
+    categoryId: z.string().min(1, msg("Choose a category.")).max(64),
+    durationDays: z.number().int().min(1, msg("A step lasts at least 1 day.")).max(366),
     startTime: time.nullable().optional().or(z.literal("").transform(() => null)),
     endTime: time.nullable().optional().or(z.literal("").transform(() => null)),
 });
 export const templateSchema = z.object({
-    name: z.string().trim().min(1, { message: "টেমপ্লেটের নাম দিন।" }).max(120),
-    steps: z.array(templateStepSchema).min(1, { message: "কমপক্ষে একটি ধাপ দিন।" }).max(30),
+    name: z.string().trim().min(1, msg("Enter a template name.")).max(120),
+    steps: z.array(templateStepSchema).min(1, msg("Add at least one step.")).max(30),
 });
 export const templatePatchSchema = templateSchema.partial();
 
 export const applyTemplateSchema = z.object({
-    batchIds: z.array(id).min(1, { message: "কমপক্ষে একটি ব্যাচ বেছে নিন।" }).max(50),
+    batchIds: z.array(id).min(1, msg("Choose at least one batch.")).max(50),
     steps: z.array(
         z
             .object({
@@ -127,12 +136,12 @@ export const applyTemplateSchema = z.object({
     recipientIds: ids.optional(),
 });
 
-/** Parse with a schema; zod failures become a Bangla 400. */
+/** Parse with a schema; zod failures become a 400 with a readable message. */
 export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
     const result = schema.safeParse(body ?? {});
     if (result.success) return result.data;
     const issue = result.error.issues[0];
-    const custom = issue?.message && /[ঀ-৿]/.test(issue.message) ? issue.message : null;
+    const custom = issue?.message && OWN_MESSAGES.has(issue.message) ? issue.message : null;
     const where = issue?.path?.length ? ` (${issue.path.join(".")})` : "";
-    throw badRequest(custom ?? `তথ্য সঠিক নয়${where}।`);
+    throw badRequest(custom ?? `Invalid data${where}.`);
 }

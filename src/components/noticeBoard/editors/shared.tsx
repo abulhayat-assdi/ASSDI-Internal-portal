@@ -18,7 +18,7 @@ export const btnSecondary =
 export const btnDanger =
     "inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors";
 
-export function errMsg(e: unknown, fallback = "কিছু একটা সমস্যা হয়েছে, আবার চেষ্টা করুন।"): string {
+export function errMsg(e: unknown, fallback = "Something went wrong. Please try again."): string {
     return e instanceof Error && e.message ? e.message : fallback;
 }
 
@@ -83,7 +83,7 @@ export function EditorModal({
                         type="button"
                         onClick={onClose}
                         className="h-9 w-9 shrink-0 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center"
-                        aria-label="বন্ধ করুন"
+                        aria-label="Close"
                     >
                         <X className="w-5 h-5" />
                     </button>
@@ -210,8 +210,8 @@ export function ChipMultiSelect({
     options,
     value,
     onChange,
-    placeholder = "বাছাই করুন",
-    emptyText = "কিছু পাওয়া যায়নি",
+    placeholder = "Select",
+    emptyText = "Nothing found",
     disabled,
 }: {
     options: ChipOption[];
@@ -255,7 +255,7 @@ export function ChipMultiSelect({
                                     toggle(id);
                                 }}
                                 className="h-4 w-4 rounded-full hover:bg-brand-200 flex items-center justify-center"
-                                aria-label="বাদ দিন"
+                                aria-label="Remove"
                             >
                                 <X className="w-3 h-3" />
                             </button>
@@ -268,7 +268,7 @@ export function ChipMultiSelect({
                 <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg">
                     <div className="p-2 border-b border-slate-100 relative">
                         <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="খুঁজুন…" className={cn(inputCls, "pl-8 py-1.5")} />
+                        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className={cn(inputCls, "pl-8 py-1.5")} />
                     </div>
                     <ul className="max-h-60 overflow-y-auto py-1">
                         {filtered.length === 0 && <li className="px-3 py-2 text-sm text-slate-400">{emptyText}</li>}

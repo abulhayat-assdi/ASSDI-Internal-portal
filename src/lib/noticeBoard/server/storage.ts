@@ -44,18 +44,18 @@ export async function saveAttachmentFile(courseId: string, file: File): Promise<
     const originalName = (file.name || "file").slice(0, 255);
     const ext = path.extname(originalName).toLowerCase();
     const mimeType = ALLOWED_ATTACHMENT_TYPES[ext];
-    if (!mimeType) throw badRequest("শুধু PDF, ছবি (JPG/PNG/WebP), Word বা Excel ফাইল দেওয়া যাবে।");
-    if (file.size <= 0) throw badRequest("ফাইলটি খালি।");
-    if (file.size > MAX_ATTACHMENT_BYTES) throw badRequest("ফাইলটি ১০ MB-এর বেশি বড়।");
+    if (!mimeType) throw badRequest("Only PDF, image (JPG/PNG/WebP), Word or Excel files are allowed.");
+    if (file.size <= 0) throw badRequest("The file is empty.");
+    if (file.size > MAX_ATTACHMENT_BYTES) throw badRequest("The file is larger than 10 MB.");
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const signatureError = verifyFileSignature(buffer, originalName);
-    if (signatureError) throw badRequest("ফাইলের ধরন এর এক্সটেনশনের সাথে মিলছে না।");
+    if (signatureError) throw badRequest("The file type doesn't match its extension.");
 
     const relative = `${storagePrefix(courseId)}${randomUUID()}-${safeFileName(originalName)}`;
     const base = getStorageBase();
     const absolute = path.resolve(base, relative);
-    if (!absolute.startsWith(base + path.sep)) throw badRequest("ফাইলের নাম সঠিক নয়।");
+    if (!absolute.startsWith(base + path.sep)) throw badRequest("Invalid file name.");
     await mkdir(path.dirname(absolute), { recursive: true });
     await writeFile(absolute, buffer);
 
@@ -71,9 +71,9 @@ export async function verifyUploadedFiles(courseId: string, files: UploadedFileD
     const out: UploadedFileDTO[] = [];
     for (const f of files) {
         const normalized = normalizeStoredPath(f.storedPath);
-        if (!normalized || !normalized.startsWith(storagePrefix(courseId))) throw badRequest("সংযুক্ত ফাইলটি সঠিক নয়।");
+        if (!normalized || !normalized.startsWith(storagePrefix(courseId))) throw badRequest("Invalid attached file.");
         const resolved = await resolveStoredFile(normalized);
-        if (!resolved) throw badRequest(`"${f.fileName}" ফাইলটি পাওয়া যায়নি, আবার আপলোড করুন।`);
+        if (!resolved) throw badRequest(`"${f.fileName}" was not found. Please upload it again.`);
         const ext = path.extname(normalized).toLowerCase();
         out.push({
             fileName: f.fileName.trim().slice(0, 255) || path.basename(normalized),

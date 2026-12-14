@@ -103,7 +103,7 @@ describe("helpers", () => {
         } catch (e) {
             expect(e).toBeInstanceOf(NoticeBoardError);
             expect((e as NoticeBoardError).status).toBe(400);
-            expect((e as Error).message).toBe("শিরোনাম দিন।");
+            expect((e as Error).message).toBe("Enter a title.");
         }
         const ok = parseBody(createEventSchema, { title: " T ", categoryId: "c", startDate: "2026-12-20", startTime: "" });
         expect(ok.title).toBe("T");

@@ -36,26 +36,26 @@ export interface NormalizedRecurrence {
 }
 
 export function normalizeRecurrence(startDate: string, rec: RecurrenceInput): NormalizedRecurrence {
-    if (!isValidDateKey(startDate)) throw badRequest("শুরুর তারিখ সঠিক নয়।");
-    if (rec.frequency !== "weekly" && rec.frequency !== "monthly") throw badRequest("পুনরাবৃত্তির ধরন সঠিক নয়।");
+    if (!isValidDateKey(startDate)) throw badRequest("Invalid start date.");
+    if (rec.frequency !== "weekly" && rec.frequency !== "monthly") throw badRequest("Invalid repeat type.");
     const interval = Number(rec.interval ?? 1);
     if (!Number.isInteger(interval) || interval < 1 || interval > (rec.frequency === "weekly" ? 52 : 12)) {
-        throw badRequest("পুনরাবৃত্তির ব্যবধান সঠিক নয়।");
+        throw badRequest("Invalid repeat interval.");
     }
-    if (!isValidDateKey(rec.untilDate)) throw badRequest("পুনরাবৃত্তির শেষ তারিখ সঠিক নয়।");
-    if (rec.untilDate < startDate) throw badRequest("পুনরাবৃত্তির শেষ তারিখ শুরুর তারিখের আগে হতে পারে না।");
+    if (!isValidDateKey(rec.untilDate)) throw badRequest("Invalid repeat end date.");
+    if (rec.untilDate < startDate) throw badRequest("The repeat end date can't be before the start date.");
     if (keyDayDiff(startDate, rec.untilDate) > MAX_SPAN_DAYS) {
-        throw badRequest(`পুনরাবৃত্তি সর্বোচ্চ ${MAX_SPAN_DAYS} দিন পর্যন্ত করা যায়।`);
+        throw badRequest(`A repeat can run for at most ${MAX_SPAN_DAYS} days.`);
     }
 
     if (rec.frequency === "weekly") {
         const raw = rec.weekdays && rec.weekdays.length ? rec.weekdays : [weekdayOfKey(startDate)];
-        if (raw.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw badRequest("সপ্তাহের দিন সঠিক নয়।");
+        if (raw.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw badRequest("Invalid weekday.");
         const weekdays = [...new Set(raw)].sort((a, b) => a - b);
         return { frequency: "weekly", interval, weekdays, monthDay: null, untilDate: rec.untilDate };
     }
     const monthDay = rec.monthDay ?? Number(startDate.slice(8, 10));
-    if (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31) throw badRequest("মাসের তারিখ সঠিক নয়।");
+    if (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31) throw badRequest("Invalid day of the month.");
     return { frequency: "monthly", interval, weekdays: [], monthDay, untilDate: rec.untilDate };
 }
 
@@ -92,9 +92,9 @@ export function expandRecurrence(startDate: string, rec: RecurrenceInput): strin
         }
     }
 
-    if (out.length === 0) throw badRequest("এই পুনরাবৃত্তির নিয়মে কোনো তারিখ পড়ে না।");
+    if (out.length === 0) throw badRequest("No dates match this repeat rule.");
     if (out.length > MAX_OCCURRENCES) {
-        throw badRequest(`একটি সিরিজে সর্বোচ্চ ${MAX_OCCURRENCES}টি প্রোগ্রাম তৈরি করা যায়।`);
+        throw badRequest(`A series can have at most ${MAX_OCCURRENCES} programs.`);
     }
     return out;
 }

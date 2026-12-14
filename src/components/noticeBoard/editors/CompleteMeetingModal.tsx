@@ -6,7 +6,7 @@ import { CheckCircle2, ListChecks, Plus, Trash2 } from "lucide-react";
 import RichTextEditor from "@/components/ui/RichTextEditor";
 import { cn } from "@/lib/utils";
 import { noticeBoardApi, type NoticeBoardMeta } from "@/components/noticeBoard/api";
-import { bnRange } from "@/lib/noticeBoard/time";
+import { enRange } from "@/lib/noticeBoard/time";
 import type { ActionItemInput, MinutesInput, NoticeEventDTO, NoticeEventDetailDTO } from "@/lib/noticeBoard/types";
 import { EditorModal, Spinner, btnPrimary, btnSecondary, errMsg, inputCls, labelCls, useStaff } from "./shared";
 
@@ -67,11 +67,11 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
         const errs: Record<string, string> = {};
         for (const r of rows) {
             const touched = r.assigneeId || r.dueDate;
-            if (!r.task.trim() && touched) errs[r.key] = "কাজের বিবরণ লিখুন।";
+            if (!r.task.trim() && touched) errs[r.key] = "Describe the task.";
         }
         if (Object.values(errs).some(Boolean)) {
             setRowErrors(errs);
-            toast.error("অ্যাকশন আইটেমে কাজের বিবরণ লিখুন।");
+            toast.error("Describe the task for each action item.");
             return;
         }
         const actionItems: ActionItemInput[] = rows
@@ -81,7 +81,7 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
         setSaving(true);
         try {
             const { event: saved } = mode === "complete" ? await noticeBoardApi.complete(event.id, input) : await noticeBoardApi.saveMinutes(event.id, input);
-            toast.success(mode === "complete" ? "মিটিং সম্পন্ন হিসেবে চিহ্নিত হয়েছে" : "মিনিটস সংরক্ষণ হয়েছে");
+            toast.success(mode === "complete" ? "Meeting marked as completed" : "Minutes saved");
             onSaved(saved);
         } catch (e) {
             toast.error(errMsg(e));
@@ -93,31 +93,36 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
     return (
         <div className={cn("space-y-5", className)}>
             <div>
-                <label className={labelCls}>আলোচনা</label>
+                <label className={labelCls}>Discussion</label>
                 <div className="rounded-lg border border-slate-300 overflow-hidden">
-                    <RichTextEditor value={discussion} onChange={setDiscussion} placeholder="মিটিংয়ে কী আলোচনা হলো…" />
+                    <RichTextEditor value={discussion} onChange={setDiscussion} placeholder="What was discussed…" />
                 </div>
             </div>
             <div>
-                <label className={labelCls}>সিদ্ধান্ত</label>
+                <label className={labelCls}>Decisions</label>
                 <div className="rounded-lg border border-slate-300 overflow-hidden">
-                    <RichTextEditor value={decisions} onChange={setDecisions} placeholder="গৃহীত সিদ্ধান্তসমূহ…" />
+                    <RichTextEditor value={decisions} onChange={setDecisions} placeholder="Decisions taken…" />
                 </div>
             </div>
 
             <div>
                 <div className="flex items-center justify-between mb-2">
                     <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700">
-                        <ListChecks className="w-4 h-4 text-slate-500" /> করণীয় (অ্যাকশন আইটেম)
+                        <ListChecks className="w-4 h-4 text-slate-500" /> Action items
                     </span>
                     <button type="button" onClick={() => setRows((r) => [...r, newRow()])} className="inline-flex items-center gap-1 text-sm text-brand-700 font-medium hover:underline">
-                        <Plus className="w-4 h-4" /> কাজ যোগ করুন
+                        <Plus className="w-4 h-4" /> Add task
                     </button>
                 </div>
                 {rows.length === 0 ? (
-                    <p className="text-sm text-slate-400 border border-dashed border-slate-200 rounded-lg px-3 py-4 text-center">কোনো করণীয় যোগ করা হয়নি।</p>
+                    <p className="text-sm text-slate-400 border border-dashed border-slate-200 rounded-lg px-3 py-4 text-center">No action items yet.</p>
                 ) : (
                     <div className="space-y-2">
+                        <div className="hidden sm:grid grid-cols-[1fr_11rem_9.5rem] gap-2 pl-[2.375rem] pr-[2.875rem] text-[11px] font-medium text-slate-500">
+                            <span>Task</span>
+                            <span>Assignee</span>
+                            <span>Due date</span>
+                        </div>
                         {rows.map((r, i) => (
                             <div key={r.key} className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
                                 <div className="flex items-start gap-2">
@@ -128,13 +133,13 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
                                                 className={cn(inputCls, rowErrors[r.key] && "border-red-400")}
                                                 value={r.task}
                                                 onChange={(e) => updateRow(r.key, { task: e.target.value })}
-                                                placeholder="কাজ"
-                                                aria-label="কাজ"
+                                                placeholder="Task"
+                                                aria-label="Task"
                                             />
                                             {rowErrors[r.key] && <p className="mt-1 text-xs text-red-600">{rowErrors[r.key]}</p>}
                                         </div>
-                                        <select className={inputCls} value={r.assigneeId} onChange={(e) => updateRow(r.key, { assigneeId: e.target.value })} aria-label="দায়িত্বপ্রাপ্ত">
-                                            <option value="">{staffLoading ? "লোড হচ্ছে…" : "দায়িত্বপ্রাপ্ত —"}</option>
+                                        <select className={inputCls} value={r.assigneeId} onChange={(e) => updateRow(r.key, { assigneeId: e.target.value })} aria-label="Assignee">
+                                            <option value="">{staffLoading ? "Loading…" : "Assignee —"}</option>
                                             {staff.map((s) => (
                                                 <option key={s.id} value={s.id}>
                                                     {s.displayName}
@@ -146,13 +151,13 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
                                                 </option>
                                             ))}
                                         </select>
-                                        <input type="date" className={inputCls} value={r.dueDate} onChange={(e) => updateRow(r.key, { dueDate: e.target.value })} aria-label="শেষ তারিখ" title="শেষ তারিখ" />
+                                        <input type="date" className={inputCls} value={r.dueDate} onChange={(e) => updateRow(r.key, { dueDate: e.target.value })} aria-label="Due date" title="Due date" />
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => setRows((list) => list.filter((x) => x.key !== r.key))}
                                         className="mt-1 p-1.5 rounded hover:bg-red-50 text-red-500 shrink-0"
-                                        title="মুছে ফেলুন"
+                                        title="Remove"
                                     >
                                         <Trash2 className="w-4 h-4" />
                                     </button>
@@ -173,11 +178,11 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
                         onChange={(e) => setSendEmail(e.target.checked)}
                     />
                     <span>
-                        মিনিটস প্রাপকদের ইমেইলে পাঠান
+                        Email the minutes to recipients
                         {emailOff ? (
-                            <span className="block text-xs text-slate-400">এই প্রোগ্রামের ইমেইল বন্ধ — পাঠাতে হলে আগে প্রোগ্রাম সম্পাদনা করে ইমেইল চালু করুন।</span>
+                            <span className="block text-xs text-slate-400">Email is off for this meeting — edit it and turn email on to send the minutes.</span>
                         ) : alreadyEmailed ? (
-                            <span className="block text-xs text-slate-500">আগেও একবার পাঠানো হয়েছে — টিক দিলে হালনাগাদ মিনিটস আবার যাবে।</span>
+                            <span className="block text-xs text-slate-500">Already sent once — tick to send the updated minutes again.</span>
                         ) : null}
                     </span>
                 </label>
@@ -186,12 +191,12 @@ export function MinutesEditor({ event, mode = "save", onSaved, onCancel, classNa
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
                 {onCancel && (
                     <button type="button" className={btnSecondary} onClick={onCancel} disabled={saving}>
-                        বাতিল
+                        Cancel
                     </button>
                 )}
                 <button type="button" className={btnPrimary} onClick={submit} disabled={saving}>
                     {saving ? <Spinner /> : mode === "complete" ? <CheckCircle2 className="w-4 h-4" /> : null}
-                    {mode === "complete" ? "সম্পন্ন করুন" : "মিনিটস সংরক্ষণ"}
+                    {mode === "complete" ? "Complete meeting" : "Save minutes"}
                 </button>
             </div>
         </div>
@@ -228,11 +233,11 @@ export function CompleteMeetingModal({ open, onClose, onDone, eventId }: Complet
         <EditorModal
             open={open}
             onClose={onClose}
-            title="মিটিং সম্পন্ন — মিনিটস"
+            title="Complete meeting"
             subtitle={
                 event ? (
                     <>
-                        {event.title} · {bnRange({ startAt: new Date(event.startAt), endAt: event.endAt ? new Date(event.endAt) : null, allDay: event.allDay })}
+                        {event.title} · {enRange({ startAt: new Date(event.startAt), endAt: event.endAt ? new Date(event.endAt) : null, allDay: event.allDay })}
                     </>
                 ) : undefined
             }

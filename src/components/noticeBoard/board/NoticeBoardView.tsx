@@ -1,7 +1,6 @@
 "use client";
 
-import { CalendarRange, FolderCog, MoreHorizontal, Plus, Printer } from "lucide-react";
-import Link from "next/link";
+import { CalendarRange, CalendarX2, FolderCog, Lock, Plus, Printer, SearchX } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -14,23 +13,23 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCourseName } from "@/contexts/BrandingContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import type { ActionItemDTO, NoticeEventDTO, NoticeScope } from "@/lib/noticeBoard/types";
-import BoardFilters, { type BoardFilterState } from "./BoardFilters";
+import BoardFilters, { type BoardFilterState, type TabCounts } from "./BoardFilters";
 import type { EventCardActions } from "./EventCard";
 import EventDrawer from "./EventDrawer";
 import EventTimeline, { TimelineSkeleton } from "./EventTimeline";
+import { ActionMenu } from "./Menu";
 import MyTasks from "./MyTasks";
 import PrintView, { type PrintGrouping } from "./PrintView";
 import SeriesDeleteDialog from "./SeriesDeleteDialog";
-import SummaryCards, { type SummaryCounts, type SummaryKey } from "./SummaryCards";
-import { SCOPE_TABS, addDaysToKey, bnDate, dhakaDateKey, lastKeyOf, phaseOf, startKeyOf, toBnDigits } from "./utils";
+import { BOARD_TABS, addDaysToKey, dhakaDateKey, enDate, keyDate, lastKeyOf, phaseOf, startKeyOf, type BoardTab } from "./utils";
 
-const SCOPES: NoticeScope[] = ["upcoming", "ongoing", "finished", "all"];
-const errText = (e: unknown, fallback = "কিছু একটা সমস্যা হয়েছে") => (e instanceof Error && e.message) || fallback;
+const TABS: BoardTab[] = ["upcoming", "ongoing", "week", "finished", "all"];
+const errText = (e: unknown, fallback = "Something went wrong. Please try again.") => (e instanceof Error && e.message) || fallback;
 
 function readFilters(sp: URLSearchParams): BoardFilterState {
-    const scope = sp.get("scope") as NoticeScope | null;
+    const scope = sp.get("scope") as BoardTab | null;
     return {
-        scope: scope && SCOPES.includes(scope) ? scope : "upcoming",
+        tab: scope && TABS.includes(scope) ? scope : "upcoming",
         categoryId: sp.get("category") ?? "",
         batchId: sp.get("batch") ?? "",
         q: sp.get("q") ?? "",
@@ -57,10 +56,8 @@ export default function NoticeBoardView() {
     const [events, setEvents] = useState<NoticeEventDTO[]>([]);
     const [loading, setLoading] = useState(true);
     const [listError, setListError] = useState("");
-    const [summaryEvents, setSummaryEvents] = useState<NoticeEventDTO[]>([]);
-    const [summaryLoading, setSummaryLoading] = useState(true);
+    const [countEvents, setCountEvents] = useState<NoticeEventDTO[] | null>(null);
     const [tasks, setTasks] = useState<ActionItemDTO[]>([]);
-    const [tasksLoading, setTasksLoading] = useState(true);
     const [now, setNow] = useState(() => new Date());
     const [reloadKey, setReloadKey] = useState(0);
     const [drawerKey, setDrawerKey] = useState(0);
@@ -74,11 +71,14 @@ export default function NoticeBoardView() {
     const [deleting, setDeleting] = useState(false);
     const [printGrouping, setPrintGrouping] = useState<PrintGrouping>("week");
 
-    // Phase chips move with the clock.
+    // Status chips move with the clock.
     useEffect(() => {
         const t = setInterval(() => setNow(new Date()), 60_000);
         return () => clearInterval(t);
     }, []);
+
+    const todayKey = dhakaDateKey(now);
+    const weekEndKey = addDaysToKey(todayKey, 6);
 
     // ── URL state ────────────────────────────────────────────
     const replaceParams = useCallback(
@@ -96,7 +96,7 @@ export default function NoticeBoardView() {
             replaceParams((p) => {
                 const next = { ...filters, ...patch };
                 const set = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k));
-                set("scope", next.scope === "upcoming" ? "" : next.scope);
+                set("scope", next.tab === "upcoming" ? "" : next.tab);
                 set("category", next.categoryId);
                 set("batch", next.batchId);
                 set("q", next.q.trim());
@@ -116,8 +116,19 @@ export default function NoticeBoardView() {
         noticeBoardApi
             .meta()
             .then(setMeta)
-            .catch((e) => setMetaError(errText(e, "নোটিশ বোর্ড লোড করা যায়নি")));
+            .catch((e) => setMetaError(errText(e, "Couldn't load the notice board.")));
     }, [authLoading, isStudent, userProfile]);
+
+    // Filters shared by the list and the tab counts.
+    const baseFilters = useMemo<EventFilters>(
+        () => ({
+            categoryId: filters.categoryId || undefined,
+            batchId: filters.batchId || undefined,
+            q: filters.q || undefined,
+            mine: filters.mine || undefined,
+        }),
+        [filters.categoryId, filters.batchId, filters.q, filters.mine],
+    );
 
     const reqSeq = useRef(0);
     useEffect(() => {
@@ -125,50 +136,39 @@ export default function NoticeBoardView() {
         const seq = ++reqSeq.current;
         setLoading(true);
         setListError("");
-        const f: EventFilters = {
-            scope: filters.scope,
-            categoryId: filters.categoryId || undefined,
-            batchId: filters.batchId || undefined,
-            q: filters.q || undefined,
-            mine: filters.mine || undefined,
-            from: filters.from || undefined,
-            to: filters.to || undefined,
-        };
+        const f: EventFilters =
+            filters.tab === "week"
+                ? { ...baseFilters, scope: "all", from: todayKey, to: weekEndKey }
+                : { ...baseFilters, scope: filters.tab, from: filters.from || undefined, to: filters.to || undefined };
         noticeBoardApi
             .listEvents(f)
             .then(({ events }) => seq === reqSeq.current && setEvents(events))
             .catch((e) => {
                 if (seq !== reqSeq.current) return;
-                setListError(errText(e, "প্রোগ্রাম লোড করা যায়নি"));
-                toast.error(errText(e, "প্রোগ্রাম লোড করা যায়নি"));
+                setListError(errText(e, "Couldn't load programs."));
             })
             .finally(() => seq === reqSeq.current && setLoading(false));
-    }, [meta, filters, reloadKey]);
+        // todayKey/weekEndKey only change at midnight; the minute tick should not refetch.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [meta, filters.tab, filters.from, filters.to, baseFilters, reloadKey]);
 
-    // Summary is course-wide (not narrowed by the filters).
+    // Tab counts: everything not over before today, narrowed by the same filters.
+    const countSeq = useRef(0);
     useEffect(() => {
         if (!meta) return;
-        let alive = true;
-        Promise.all([noticeBoardApi.listEvents({ scope: "upcoming" }), noticeBoardApi.listEvents({ scope: "ongoing" })])
-            .then(([a, b]) => {
-                if (!alive) return;
-                const byId = new Map<string, NoticeEventDTO>();
-                for (const e of [...a.events, ...b.events]) byId.set(e.id, e);
-                setSummaryEvents([...byId.values()].filter((e) => e.status !== "cancelled"));
-            })
-            .catch(() => {})
-            .finally(() => alive && setSummaryLoading(false));
-        return () => {
-            alive = false;
-        };
-    }, [meta, reloadKey]);
+        const seq = ++countSeq.current;
+        noticeBoardApi
+            .listEvents({ ...baseFilters, scope: "all", from: todayKey })
+            .then(({ events }) => seq === countSeq.current && setCountEvents(events))
+            .catch(() => seq === countSeq.current && setCountEvents(null));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [meta, baseFilters, reloadKey]);
 
     const loadTasks = useCallback(() => {
         noticeBoardApi
             .myTasks()
             .then(({ items }) => setTasks(items))
-            .catch(() => {})
-            .finally(() => setTasksLoading(false));
+            .catch(() => {});
     }, []);
     useEffect(() => {
         if (meta) loadTasks();
@@ -179,52 +179,33 @@ export default function NoticeBoardView() {
         setDrawerKey((k) => k + 1);
     }, []);
 
-    // ── Summary ──────────────────────────────────────────────
-    const todayKey = dhakaDateKey(now);
-    const weekEndKey = addDaysToKey(todayKey, 6);
-    const counts: SummaryCounts = useMemo(() => {
-        const c = { today: 0, ongoing: 0, week: 0, upcoming: 0 };
-        for (const e of summaryEvents) {
-            const ph = phaseOf(e, now);
-            const sk = startKeyOf(e);
-            if (ph.phase === "finished") continue;
-            if (sk <= todayKey && lastKeyOf(e) >= todayKey) c.today++;
-            if (ph.phase === "ongoing") c.ongoing++;
-            if (ph.phase === "upcoming") {
-                c.upcoming++;
-                if (sk <= weekEndKey) c.week++;
-            }
+    const counts: TabCounts = useMemo(() => {
+        if (!countEvents) return { upcoming: null, ongoing: null, week: null };
+        let upcoming = 0;
+        let ongoing = 0;
+        let week = 0;
+        for (const e of countEvents) {
+            if (startKeyOf(e) <= weekEndKey && lastKeyOf(e) >= todayKey) week++;
+            if (e.status !== "scheduled") continue;
+            const ph = phaseOf(e, now).phase;
+            if (ph === "upcoming") upcoming++;
+            else if (ph === "ongoing") ongoing++;
         }
-        return c;
-    }, [summaryEvents, now, todayKey, weekEndKey]);
-
-    const activeSummary: SummaryKey | null = (() => {
-        const { scope, from, to } = filters;
-        if (scope === "all" && from === todayKey && to === todayKey) return "today";
-        if (scope === "upcoming" && from === todayKey && to === weekEndKey) return "week";
-        if (!from && !to && scope === "ongoing") return "ongoing";
-        if (!from && !to && scope === "upcoming") return "upcoming";
-        return null;
-    })();
-
-    const pickSummary = (k: SummaryKey) => {
-        if (k === "today") setFilters({ scope: "all", from: todayKey, to: todayKey });
-        else if (k === "week") setFilters({ scope: "upcoming", from: todayKey, to: weekEndKey });
-        else setFilters({ scope: k, from: "", to: "" });
-    };
+        return { upcoming, ongoing, week };
+    }, [countEvents, now, todayKey, weekEndKey]);
 
     // ── Actions ──────────────────────────────────────────────
     const doDelete = async (e: NoticeEventDTO, series: "this" | "following") => {
         setDeleting(true);
         try {
             await noticeBoardApi.deleteEvent(e.id, series);
-            toast.success(series === "following" ? "প্রোগ্রামগুলো মুছে ফেলা হয়েছে" : "প্রোগ্রামটি মুছে ফেলা হয়েছে");
+            toast.success(series === "following" ? "Programs deleted" : "Program deleted");
             if (openEventId === e.id) closeEvent();
             setSeriesDelete(null);
             reloadAll();
             loadTasks();
         } catch (err) {
-            toast.error(errText(err, "মুছে ফেলা যায়নি"));
+            toast.error(errText(err, "Couldn't delete the program."));
         } finally {
             setDeleting(false);
         }
@@ -240,17 +221,17 @@ export default function NoticeBoardView() {
         onDuplicate: async (e) => {
             try {
                 const { event } = await noticeBoardApi.duplicate(e.id);
-                toast.success("কপি তৈরি হয়েছে — প্রয়োজনমতো এডিট করুন");
+                toast.success("Copy created — edit it as needed");
                 reloadAll();
                 setForm({ eventId: event.id });
             } catch (err) {
-                toast.error(errText(err, "ডুপ্লিকেট করা যায়নি"));
+                toast.error(errText(err, "Couldn't duplicate the program."));
             }
         },
         onPin: async (e) => {
             try {
                 await noticeBoardApi.pin(e.id, !e.pinned);
-                toast.success(e.pinned ? "আনপিন করা হয়েছে" : "পিন করা হয়েছে");
+                toast.success(e.pinned ? "Unpinned" : "Pinned to top");
                 reloadAll();
             } catch (err) {
                 toast.error(errText(err));
@@ -262,10 +243,10 @@ export default function NoticeBoardView() {
                 return;
             }
             const ok = await confirm({
-                title: "প্রোগ্রাম মুছুন",
-                message: `"${e.title}" মুছে ফেলতে চান? এটি আর ফেরত আনা যাবে না।`,
-                confirmText: "মুছুন",
-                cancelText: "বাতিল",
+                title: "Delete program",
+                message: `Delete "${e.title}"? This can't be undone.`,
+                confirmText: "Delete",
+                cancelText: "Cancel",
                 variant: "danger",
             });
             if (ok) doDelete(e, "this");
@@ -274,16 +255,16 @@ export default function NoticeBoardView() {
         onCancel: (e) => setCancelTarget({ id: e.id, title: e.title }),
         onReopen: async (e) => {
             const ok = await confirm({
-                title: "আবার চালু করবেন?",
-                message: `"${e.title}" আবার নির্ধারিত অবস্থায় ফিরবে।`,
-                confirmText: "আবার চালু",
-                cancelText: "না",
+                title: "Reopen program?",
+                message: `"${e.title}" will go back to scheduled.`,
+                confirmText: "Reopen",
+                cancelText: "Not now",
                 variant: "info",
             });
             if (!ok) return;
             try {
                 await noticeBoardApi.reopen(e.id);
-                toast.success("আবার চালু করা হয়েছে");
+                toast.success("Program reopened");
                 reloadAll();
             } catch (err) {
                 toast.error(errText(err));
@@ -306,11 +287,14 @@ export default function NoticeBoardView() {
     };
 
     const filterSummary = useMemo(() => {
-        const parts: string[] = [SCOPE_TABS.find((t) => t.value === filters.scope)?.label ?? ""];
+        const parts: string[] = [BOARD_TABS.find((t) => t.value === filters.tab)?.label ?? ""];
         if (meta && filters.categoryId) parts.push(meta.categories.find((c) => c.id === filters.categoryId)?.name ?? "");
         if (meta && filters.batchId) parts.push(meta.batches.find((b) => b.id === filters.batchId)?.name ?? "");
-        if (filters.from) parts.push(`${bnDate(new Date(`${filters.from}T00:00:00+06:00`))}${filters.to && filters.to !== filters.from ? ` – ${bnDate(new Date(`${filters.to}T00:00:00+06:00`))}` : ""}`);
-        if (filters.mine) parts.push("আমার");
+        if (filters.tab !== "week" && filters.from) {
+            const a = enDate(keyDate(filters.from));
+            parts.push(filters.to && filters.to !== filters.from ? `${a} – ${enDate(keyDate(filters.to))}` : a);
+        }
+        if (filters.mine) parts.push("Mine");
         if (filters.q) parts.push(`"${filters.q}"`);
         return parts.filter(Boolean).join(" · ");
     }, [filters, meta]);
@@ -318,99 +302,106 @@ export default function NoticeBoardView() {
     // ── Render ───────────────────────────────────────────────
     if (!authLoading && isStudent) {
         return (
-            <div className="mx-auto max-w-lg py-20 text-center">
-                <p className="text-4xl">🔒</p>
-                <p className="mt-3 text-slate-600">এই পাতাটি শুধু শিক্ষক ও অ্যাডমিনদের জন্য।</p>
-            </div>
+            <CenteredNote icon={<Lock className="h-6 w-6 text-slate-400" />} text="This page is only for teachers and admins." />
         );
     }
 
     if (metaError) {
         return (
-            <div className="mx-auto max-w-lg py-20 text-center">
-                <p className="text-4xl">⚠️</p>
-                <p className="mt-3 text-slate-600">{metaError}</p>
-                <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm text-emerald-700 underline">
-                    আবার চেষ্টা করুন
+            <CenteredNote icon={<CalendarX2 className="h-6 w-6 text-slate-400" />} text={metaError}>
+                <button type="button" onClick={() => window.location.reload()} className="mt-4 text-sm font-medium text-emerald-700 hover:underline">
+                    Try again
                 </button>
-            </div>
+            </CenteredNote>
         );
     }
 
     const canManage = !!meta?.canManage;
     const anyModalOpen = !!form || !!completeId || !!cancelTarget || templateOpen || !!seriesDelete;
+    const filtered = Boolean(filters.categoryId || filters.batchId || filters.q || filters.mine || (filters.tab !== "week" && (filters.from || filters.to)));
 
     return (
-        <div className="mx-auto max-w-7xl space-y-5">
+        <div className="mx-auto max-w-5xl space-y-4">
             {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl font-bold sm:text-3xl">📋 নোটিশ বোর্ড</h1>
-                    <p className="mt-1 text-sm text-slate-500">আবেদন, পরীক্ষা, ভাইভা, মিটিং, ফলাফল, ছুটি — সব প্রোগ্রাম এক জায়গায়</p>
+            <header className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Notice Board</h1>
+                    <p className="mt-1 text-sm text-slate-500">Applications, exams, meetings and other dates for the team</p>
                 </div>
-                <div className="flex items-center gap-2">
-                    {canManage && (
-                        <button
-                            type="button"
-                            onClick={() => setForm({ eventId: null })}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
-                        >
-                            <Plus className="h-4 w-4" /> নতুন প্রোগ্রাম
-                        </button>
-                    )}
-                    {canManage ? (
-                        <HeaderMenu
-                            onTemplate={() => setTemplateOpen(true)}
-                            onPrint={doPrint}
-                        />
-                    ) : (
-                        meta && (
+                {meta && (
+                    <div className="flex items-center gap-1.5">
+                        {canManage ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setForm({ eventId: null })}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                                >
+                                    <Plus className="h-4 w-4" /> New program
+                                </button>
+                                <ActionMenu
+                                    label="More options"
+                                    width="w-56"
+                                    triggerClassName="h-9 w-9 border border-slate-200 bg-white"
+                                    items={[
+                                        { label: "Batch timeline", icon: <CalendarRange className="h-4 w-4" />, onSelect: () => setTemplateOpen(true) },
+                                        { label: "Manage categories", icon: <FolderCog className="h-4 w-4" />, onSelect: () => router.push("/dashboard/notice-board/manage") },
+                                        "divider",
+                                        { label: "Print week", icon: <Printer className="h-4 w-4" />, onSelect: () => doPrint("week") },
+                                        { label: "Print month", icon: <Printer className="h-4 w-4" />, onSelect: () => doPrint("month") },
+                                    ]}
+                                />
+                            </>
+                        ) : (
                             <button
                                 type="button"
                                 onClick={() => doPrint("week")}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-                                title="প্রিন্ট / PDF"
+                                aria-label="Print"
+                                title="Print / save as PDF"
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
                             >
-                                <Printer className="h-4 w-4" /> <span className="hidden sm:inline">প্রিন্ট</span>
+                                <Printer className="h-4 w-4" />
                             </button>
-                        )
-                    )}
-                </div>
-            </div>
+                        )}
+                    </div>
+                )}
+            </header>
 
-            <SummaryCards counts={counts} loading={!meta || summaryLoading} active={activeSummary} onPick={pickSummary} />
+            {meta ? (
+                <BoardFilters meta={meta} value={filters} counts={counts} onChange={setFilters} />
+            ) : (
+                <div className="h-[54px] animate-pulse rounded-xl border border-slate-200 bg-white" />
+            )}
 
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-                <div className="min-w-0 space-y-5">
-                    {meta ? (
-                        <BoardFilters meta={meta} value={filters} onChange={setFilters} />
-                    ) : (
-                        <div className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white" />
-                    )}
+            {meta && <MyTasks items={tasks} onChanged={setTasks} onOpenEvent={openEvent} />}
 
-                    {!meta || loading ? (
-                        <TimelineSkeleton />
-                    ) : listError ? (
-                        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700">
-                            {listError}
-                            <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="ml-2 underline">আবার চেষ্টা করুন</button>
-                        </div>
-                    ) : events.length === 0 ? (
-                        <EmptyState
-                            scope={filters.scope}
-                            filtered={Boolean(filters.categoryId || filters.batchId || filters.q || filters.mine || filters.from)}
-                            canManage={canManage}
-                            onCreate={() => setForm({ eventId: null })}
-                        />
-                    ) : (
-                        <EventTimeline events={events} now={now} scope={filters.scope} canManage={canManage} actions={actions} />
-                    )}
-                </div>
-
-                <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-                    <MyTasks items={tasks} loading={!meta || tasksLoading} onChanged={setTasks} onOpenEvent={openEvent} />
-                    {meta && <CategoryLegend meta={meta} />}
-                </aside>
+            <div className="pt-1">
+                {!meta || loading ? (
+                    <TimelineSkeleton />
+                ) : listError ? (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-6 py-8 text-center text-sm text-red-700">
+                        {listError}
+                        <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="ml-2 font-medium underline">
+                            Try again
+                        </button>
+                    </div>
+                ) : events.length === 0 ? (
+                    <EmptyState
+                        tab={filters.tab}
+                        filtered={filtered}
+                        canManage={canManage}
+                        onCreate={() => setForm({ eventId: null })}
+                        onClear={() => setFilters({ categoryId: "", batchId: "", q: "", mine: false, from: "", to: "" })}
+                    />
+                ) : (
+                    <EventTimeline
+                        events={events}
+                        now={now}
+                        scope={(filters.tab === "week" ? "all" : filters.tab) as NoticeScope}
+                        canManage={canManage}
+                        actions={actions}
+                    />
+                )}
             </div>
 
             {meta && (
@@ -466,7 +457,7 @@ export default function NoticeBoardView() {
                             open
                             meta={meta}
                             onClose={() => setTemplateOpen(false)}
-                            onDone={(count) => {
+                            onDone={() => {
                                 setTemplateOpen(false);
                                 reloadAll();
                             }}
@@ -488,97 +479,59 @@ export default function NoticeBoardView() {
     );
 }
 
-function HeaderMenu({ onTemplate, onPrint }: { onTemplate(): void; onPrint(g: PrintGrouping): void }) {
-    const [open, setOpen] = useState(false);
-    const ref = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!open) return;
-        const close = (ev: MouseEvent) => ref.current && !ref.current.contains(ev.target as Node) && setOpen(false);
-        const esc = (ev: KeyboardEvent) => ev.key === "Escape" && setOpen(false);
-        document.addEventListener("mousedown", close);
-        document.addEventListener("keydown", esc);
-        return () => {
-            document.removeEventListener("mousedown", close);
-            document.removeEventListener("keydown", esc);
-        };
-    }, [open]);
-
-    const itemCls = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50";
+function CenteredNote({ icon, text, children }: { icon: React.ReactNode; text: string; children?: React.ReactNode }) {
     return (
-        <div ref={ref} className="relative">
-            <button
-                type="button"
-                aria-label="আরও"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                onClick={() => setOpen((o) => !o)}
-                className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
-            >
-                <MoreHorizontal className="h-5 w-5" />
-            </button>
-            {open && (
-                <div role="menu" className="absolute right-0 z-30 mt-1 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                    <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); onTemplate(); }}>
-                        <CalendarRange className="h-4 w-4" /> ব্যাচ টাইমলাইন যোগ করুন
-                    </button>
-                    <Link href="/dashboard/notice-board/manage" role="menuitem" className={itemCls} onClick={() => setOpen(false)}>
-                        <FolderCog className="h-4 w-4" /> ক্যাটাগরি ম্যানেজ
-                    </Link>
-                    <div className="my-1 border-t border-slate-100" />
-                    <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); onPrint("week"); }}>
-                        <Printer className="h-4 w-4" /> প্রিন্ট / PDF (সপ্তাহ অনুযায়ী)
-                    </button>
-                    <button type="button" role="menuitem" className={itemCls} onClick={() => { setOpen(false); onPrint("month"); }}>
-                        <Printer className="h-4 w-4" /> প্রিন্ট / PDF (মাস অনুযায়ী)
-                    </button>
-                </div>
-            )}
+        <div className="mx-auto max-w-md py-24 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">{icon}</div>
+            <p className="mt-4 text-sm text-slate-600">{text}</p>
+            {children}
         </div>
     );
 }
 
-function EmptyState({ scope, filtered, canManage, onCreate }: { scope: NoticeScope; filtered: boolean; canManage: boolean; onCreate(): void }) {
-    const msg = filtered
-        ? "এই ফিল্টারে কোনো প্রোগ্রাম পাওয়া যায়নি।"
-        : scope === "upcoming"
-            ? "সামনে কোনো প্রোগ্রাম নির্ধারিত নেই।"
-            : scope === "ongoing"
-                ? "এই মুহূর্তে কোনো প্রোগ্রাম চলমান নেই।"
-                : scope === "finished"
-                    ? "শেষ হওয়া কোনো প্রোগ্রাম নেই।"
-                    : "এখনো কোনো প্রোগ্রাম যোগ করা হয়নি।";
+const EMPTY_TEXT: Record<BoardTab, string> = {
+    upcoming: "Nothing scheduled ahead.",
+    ongoing: "Nothing is running right now.",
+    week: "Nothing on in the next 7 days.",
+    finished: "No past programs yet.",
+    all: "No programs have been added yet.",
+};
+
+function EmptyState({
+    tab,
+    filtered,
+    canManage,
+    onCreate,
+    onClear,
+}: {
+    tab: BoardTab;
+    filtered: boolean;
+    canManage: boolean;
+    onCreate(): void;
+    onClear(): void;
+}) {
     return (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-            <p className="text-4xl">🗓️</p>
-            <p className="mt-3 text-slate-600">{msg}</p>
-            {canManage && !filtered && (
-                <button
-                    type="button"
-                    onClick={onCreate}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
-                >
-                    <Plus className="h-4 w-4" /> নতুন প্রোগ্রাম যোগ করুন
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
+                {filtered ? <SearchX className="h-6 w-6 text-slate-400" /> : <CalendarX2 className="h-6 w-6 text-slate-400" />}
+            </div>
+            <p className="mt-4 text-sm font-medium text-slate-700">{filtered ? "No programs match these filters." : EMPTY_TEXT[tab]}</p>
+            {filtered ? (
+                <button type="button" onClick={onClear} className="mt-3 text-sm font-medium text-emerald-700 hover:underline">
+                    Clear filters
                 </button>
+            ) : (
+                canManage &&
+                tab !== "finished" && (
+                    <button
+                        type="button"
+                        onClick={onCreate}
+                        className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                    >
+                        <Plus className="h-4 w-4" /> New program
+                    </button>
+                )
             )}
         </div>
-    );
-}
-
-function CategoryLegend({ meta }: { meta: NoticeBoardMeta }) {
-    const cats = meta.categories.filter((c) => !c.archived);
-    if (!cats.length) return null;
-    return (
-        <section className="hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:block">
-            <h2 className="no-gradient mb-2 text-sm font-semibold text-slate-800">ক্যাটাগরি</h2>
-            <ul className="space-y-1.5">
-                {cats.map((c) => (
-                    <li key={c.id} className="flex items-center gap-2 text-sm text-slate-700">
-                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: c.color }} />
-                        <span aria-hidden>{c.icon}</span> {c.name}
-                        {c.isMeeting && <span className="ml-auto text-[10px] text-slate-400">মিটিং</span>}
-                    </li>
-                ))}
-            </ul>
-        </section>
     );
 }

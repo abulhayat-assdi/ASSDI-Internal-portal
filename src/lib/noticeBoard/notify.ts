@@ -1,6 +1,11 @@
 import "server-only";
 
-import { withCourseContext } from "@/lib/db";
+import { withCourseContext as withCourseContextRaw, type CourseContext } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
+
+/** Background mail work queues for a DB connection (up to 10 s) instead of failing on a busy pool. */
+const withCourseContext = <T,>(ctx: CourseContext, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    withCourseContextRaw(ctx, fn, { maxWait: 10_000 });
 import {
     buildCancelledMail,
     buildCreatedMail,

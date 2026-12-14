@@ -3,10 +3,12 @@ import { randomUUID } from "crypto";
 import type { NoticeCategory, Prisma } from "@prisma/client";
 import { sanitizeRichText } from "@/lib/sanitizeHtml";
 import { htmlToPlainText } from "../ics";
+import { kindConfig } from "../kinds";
 import { addDaysToKey, dhakaDateKey, effectiveEnd, type TimeRange } from "../time";
 import type { NoticeEventDTO, UploadedFileDTO } from "../types";
 import type { PendingNotice } from "./dispatch";
 import { conflict, notFound } from "./errors";
+import { assertRepeatAllowed, MEETINGS_ONLY, normalizeForKind, normalizeTimeForKind } from "./kindRules";
 import { eventInclude, toEventDTO } from "./mappers";
 import { expandRecurrence, keyDayDiff, normalizeRecurrence } from "./recurrence";
 import { activeStaff, allStaffIds, loadBatches, loadCategory } from "./refs";
@@ -145,11 +147,25 @@ export interface CreateResult {
 }
 
 export async function createEvent(tx: Tx, courseId: string, body: CreateEventBody, files: UploadedFileDTO[], actor: Actor): Promise<CreateResult> {
-    const range = resolveTimeRange(body);
-    await loadCategory(tx, courseId, body.categoryId);
+    const category = await loadCategory(tx, courseId, body.categoryId);
+    const cfg = kindConfig(category.kind);
+    assertRepeatAllowed(cfg, body.recurrence);
+    const kindFields = normalizeForKind(cfg, {
+        location: body.location?.trim() ?? "",
+        onlineLink: body.onlineLink?.trim() ?? "",
+        priority: body.priority ?? "normal",
+        assigneeIds: body.assigneeIds ?? [],
+    });
+    const timeFields = normalizeTimeForKind(cfg, {
+        startDate: body.startDate,
+        startTime: body.startTime ?? null,
+        endDate: body.endDate ?? null,
+        endTime: body.endTime ?? null,
+    });
+    const range = resolveTimeRange(timeFields);
     await loadBatches(tx, courseId, body.batchIds ?? []);
     // Drop anyone no longer active staff (e.g. a duplicate of an older event).
-    body = { ...body, assigneeIds: [...(await activeStaff(tx, courseId, body.assigneeIds ?? [])).keys()] };
+    body = { ...body, assigneeIds: [...(await activeStaff(tx, courseId, kindFields.assigneeIds)).keys()] };
     const emailEnabled = Boolean(body.emailEnabled);
     const recipientIds = await resolveRecipients(tx, courseId, emailEnabled, body.recipientIds);
 
@@ -157,9 +173,9 @@ export async function createEvent(tx: Tx, courseId: string, body: CreateEventBod
         categoryId: body.categoryId,
         title: body.title.trim(),
         description: cleanDescription(body.description),
-        location: body.location?.trim() ?? "",
-        onlineLink: body.onlineLink?.trim() ?? "",
-        priority: body.priority ?? "normal",
+        location: kindFields.location,
+        onlineLink: kindFields.onlineLink,
+        priority: kindFields.priority,
         pinned: Boolean(body.pinned),
         emailEnabled,
         batchIds: body.batchIds ?? [],
@@ -264,13 +280,15 @@ export async function updateEvent(
     const batchNames = body.batchIds !== undefined ? await loadBatches(tx, courseId, body.batchIds) : null;
     // The edit form sends links back as loaded; anyone deleted / no longer staff since is dropped, not an error.
     const assigneeNames = body.assigneeIds !== undefined ? await activeStaff(tx, courseId, body.assigneeIds) : null;
+    // Form-type rules follow the (new) category; a switch applies the new kind's rules.
+    const primaryCfg = kindConfig((newCategory ?? primary.category).kind);
     if (body.recipientIds !== undefined) body = { ...body, recipientIds: [...(await activeStaff(tx, courseId, body.recipientIds)).keys()] };
 
     // Time: merged form fields of the primary; following occurrences shift by the same day delta.
     const timeKeys = (["startDate", "startTime", "endDate", "endTime"] as const).filter((k) => body[k] !== undefined);
     const oldPrimaryFields = timeFieldsOf(primary);
     let primaryFields: TimeFields | null = null;
-    if (timeKeys.length) {
+    if (timeKeys.length || newCategory) {
         primaryFields = { ...oldPrimaryFields };
         for (const k of timeKeys) (primaryFields as unknown as Record<string, unknown>)[k] = body[k] ?? null;
         if (!primaryFields.startDate) primaryFields.startDate = oldPrimaryFields.startDate;
@@ -282,6 +300,7 @@ export async function updateEvent(
                 keyDayDiff(oldPrimaryFields.startDate, oldPrimaryFields.endDate),
             );
         }
+        primaryFields = normalizeTimeForKind(primaryCfg, primaryFields);
         const nextRange = resolveTimeRange(primaryFields); // validate early
         // The form always sends the time fields; unchanged ones must not re-time
         // the following occurrences of a series (they may have been moved one by one).
@@ -336,6 +355,18 @@ export async function updateEvent(
         if (body.priority !== undefined) data.priority = body.priority;
         if (body.pinned !== undefined) data.pinned = body.pinned;
         if (body.emailEnabled !== undefined) data.emailEnabled = body.emailEnabled;
+        // Fields the target's kind does not have are cleared (shows in history like any edit).
+        const cfg = kindConfig((newCategory ?? t.category).kind);
+        const kindFields = normalizeForKind(cfg, {
+            location: (data.location as string | undefined) ?? t.location,
+            onlineLink: (data.onlineLink as string | undefined) ?? t.onlineLink,
+            priority: (data.priority as string | undefined) ?? t.priority,
+            assigneeIds: [],
+        });
+        if (kindFields.location !== t.location || data.location !== undefined) data.location = kindFields.location;
+        if (kindFields.onlineLink !== t.onlineLink || data.onlineLink !== undefined) data.onlineLink = kindFields.onlineLink;
+        if (kindFields.priority !== t.priority || data.priority !== undefined) data.priority = kindFields.priority;
+        const targetAssignees = cfg.responsible ? assigneeNames : new Map<string, string>();
         const emailAfter = body.emailEnabled ?? t.emailEnabled;
         const scalarAfter: Record<string, unknown> = {
             title: data.title ?? t.title,
@@ -365,11 +396,11 @@ export async function updateEvent(
                 await tx.noticeEventBatch.createMany({ data: [...batchNames.keys()].map((batchId) => ({ courseId, eventId: t.id, batchId })) });
             }
         }
-        if (assigneeNames && !sameSet(t.assignees.map((a) => a.userId), [...assigneeNames.keys()])) {
-            changes.assignees = { from: t.assignees.map((a) => a.user.displayName), to: [...assigneeNames.values()] };
+        if (targetAssignees && !sameSet(t.assignees.map((a) => a.userId), [...targetAssignees.keys()])) {
+            changes.assignees = { from: t.assignees.map((a) => a.user.displayName), to: [...targetAssignees.values()] };
             await tx.noticeEventAssignee.deleteMany({ where: { courseId, eventId: t.id } });
-            if (assigneeNames.size) {
-                await tx.noticeEventAssignee.createMany({ data: [...assigneeNames.keys()].map((userId) => ({ courseId, eventId: t.id, userId })) });
+            if (targetAssignees.size) {
+                await tx.noticeEventAssignee.createMany({ data: [...targetAssignees.keys()].map((userId) => ({ courseId, eventId: t.id, userId })) });
             }
         }
         const currentRecipients = t.recipients.map((r) => r.userId);
@@ -474,13 +505,25 @@ export async function duplicateEvent(tx: Tx, courseId: string, id: string, actor
     const e = await tx.noticeEvent.findFirst({ where: { id, courseId }, include: fullInclude });
     if (!e) throw notFound();
     // An archived category cannot take new programs: fall back to the first active one.
-    let categoryId = e.categoryId;
+    let category = e.category;
     if (e.category.archived) {
         const active = await tx.noticeCategory.findFirst({ where: { courseId, archived: false }, orderBy: { sortOrder: "asc" } });
-        if (!active) throw conflict("কোনো সক্রিয় ক্যাটাগরি নেই।");
-        categoryId = active.id;
+        if (!active) throw conflict("There is no active category.");
+        category = active;
     }
-    const title = `${e.title} (কপি)`.slice(0, 300);
+    const categoryId = category.id;
+    const cfg = kindConfig(category.kind);
+    const kindFields = normalizeForKind(cfg, {
+        location: e.location,
+        onlineLink: e.onlineLink,
+        priority: e.priority,
+        assigneeIds: e.assignees.map((a) => a.userId),
+    });
+    const sourceRange: TimeRange = { startAt: e.startAt, endAt: e.endAt, allDay: e.allDay };
+    const timeFields = timeFieldsOf(sourceRange);
+    const normalizedTime = normalizeTimeForKind(cfg, timeFields);
+    const range = normalizedTime === timeFields ? sourceRange : resolveTimeRange(normalizedTime);
+    const title = `${e.title} (copy)`.slice(0, 300);
     const [newId] = await insertEvents(
         tx,
         courseId,
@@ -489,15 +532,15 @@ export async function duplicateEvent(tx: Tx, courseId: string, id: string, actor
                 categoryId,
                 title,
                 description: e.description,
-                range: { startAt: e.startAt, endAt: e.endAt, allDay: e.allDay },
-                location: e.location,
-                onlineLink: e.onlineLink,
-                priority: e.priority,
+                range,
+                location: kindFields.location,
+                onlineLink: kindFields.onlineLink,
+                priority: kindFields.priority,
                 pinned: false,
                 emailEnabled: e.emailEnabled,
                 seriesId: null,
                 batchIds: e.batches.map((b) => b.batchId),
-                assigneeIds: e.assignees.map((a) => a.userId),
+                assigneeIds: kindFields.assigneeIds,
                 recipientIds: e.recipients.map((r) => r.userId),
                 attachments: e.attachments.map((a) => ({ fileName: a.fileName, storedPath: a.storedPath, mimeType: a.mimeType, size: a.size })),
                 historyChanges: { duplicatedFrom: { id: e.id, title: e.title } },
@@ -515,13 +558,13 @@ export async function duplicateEvent(tx: Tx, courseId: string, id: string, actor
 async function loadMeeting(tx: Tx, courseId: string, id: string) {
     const event = await tx.noticeEvent.findFirst({ where: { id, courseId }, include: { category: true } });
     if (!event) throw notFound();
-    if (!event.category.isMeeting) throw conflict("শুধু মিটিং ক্যাটাগরির প্রোগ্রামে এই কাজ করা যায়।");
+    if (!kindConfig(event.category.kind).meetingActions) throw conflict(MEETINGS_ONLY);
     return event;
 }
 
 export async function cancelEvent(tx: Tx, courseId: string, id: string, reason: string, actor: Actor): Promise<UpdateResult> {
     const event = await loadMeeting(tx, courseId, id);
-    if (event.status !== "scheduled") throw conflict("শুধু নির্ধারিত (চলমান/আসন্ন) মিটিং বাতিল করা যায়।");
+    if (event.status !== "scheduled") throw conflict("Only scheduled (upcoming or ongoing) meetings can be cancelled.");
     await tx.noticeEvent.update({
         where: { id },
         data: { status: "cancelled", cancelReason: reason || null, cancelledAt: new Date(), updatedById: actor.id, updatedByName: actor.name },
@@ -536,7 +579,7 @@ export async function cancelEvent(tx: Tx, courseId: string, id: string, reason: 
 export async function reopenEvent(tx: Tx, courseId: string, id: string, actor: Actor): Promise<NoticeEventDTO> {
     const event = await tx.noticeEvent.findFirst({ where: { id, courseId }, select: { status: true } });
     if (!event) throw notFound();
-    if (event.status === "scheduled") throw conflict("প্রোগ্রামটি ইতিমধ্যে চালু আছে।");
+    if (event.status === "scheduled") throw conflict("This program is already active.");
     await tx.noticeEvent.update({
         where: { id },
         data: { status: "scheduled", cancelReason: null, cancelledAt: null, completedAt: null, updatedById: actor.id, updatedByName: actor.name },
