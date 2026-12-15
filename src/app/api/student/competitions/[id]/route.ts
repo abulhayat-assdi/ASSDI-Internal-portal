@@ -7,6 +7,7 @@ import { getServerSessionUser } from "@/lib/auth";
 import { resolveStudent, resolveTeam } from "@/lib/competitionServer";
 import {
   effectiveReportDate,
+  formState,
   getDateFieldId,
   groupMembers,
   isTeamSubmissionOf,
@@ -142,6 +143,7 @@ export async function GET(
             batchName: competition.batchName,
             schema: competition.schema,
             isActive: competition.isActive,
+            state: formState(competition),
             startDate: competition.startDate,
             endDate: competition.endDate,
           },

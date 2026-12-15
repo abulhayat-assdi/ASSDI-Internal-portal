@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import PeriodFields from "@/components/competitions/PeriodFields";
+import { periodError, toReportDate } from "@/lib/competitions";
 import TrackingSettingsFields, { trackingSettingsError, TRACKING_DEFAULT_SECONDS } from "@/components/competitions/TrackingSettingsFields";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
@@ -29,6 +31,8 @@ export default function CreateCompetitionPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [batchName, setBatchName] = useState("");
+  const [startDate, setStartDate] = useState(() => toReportDate());
+  const [endDate, setEndDate] = useState("");
   const [trackingEnabled, setTrackingEnabled] = useState(false);
   const [trackingInterval, setTrackingInterval] = useState<number | "">(TRACKING_DEFAULT_SECONDS);
   const [fields, setFields] = useState<FormField[]>([]);
@@ -190,6 +194,13 @@ export default function CreateCompetitionPage() {
       return;
     }
 
+    const dateError = periodError(startDate, endDate) || (!endDate ? "Please choose the end date." : null);
+    if (dateError) {
+      toast.error(dateError);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     if (fields.length === 0) {
       toast.error("Please add at least one question or apply a template");
       return;
@@ -220,6 +231,8 @@ export default function CreateCompetitionPage() {
           batchName: batchName.trim(),
           schema: fields,
           isActive: true,
+          startDate,
+          endDate,
           trackingEnabled,
           trackingIntervalSeconds: trackingEnabled ? trackingInterval : undefined,
         })
@@ -303,6 +316,7 @@ export default function CreateCompetitionPage() {
               value={description} onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+          <PeriodFields startDate={startDate} endDate={endDate} endRequired onStart={setStartDate} onEnd={setEndDate} />
           <TrackingSettingsFields
             enabled={trackingEnabled}
             interval={trackingInterval}

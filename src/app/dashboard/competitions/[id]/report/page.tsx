@@ -6,8 +6,10 @@ import { toast } from "react-hot-toast";
 import dynamic from "next/dynamic";
 import BulkDataGrid from "@/components/competitions/BulkDataGrid";
 import SubmissionExplorer from "@/components/competitions/SubmissionExplorer";
+import ShareResults from "@/components/competitions/ShareResults";
+import CorrectionReview from "@/components/competitions/CorrectionReview";
 import ProcurementSummary from "@/components/competitions/ProcurementSummary";
-import { findGroupForRoll, toReportDate, type GroupLike } from "@/lib/competitions";
+import { FORM_STATE_LABELS, findGroupForRoll, formatPeriod, toReportDate, type GroupLike } from "@/lib/competitions";
 
 // The day a row counts for (server-computed; differs from submittedAt for late reports).
 const subDay = (s: any) => new Date(`${s.effectiveDate || String(s.submittedAt).slice(0, 10)}T00:00:00`);
@@ -24,6 +26,9 @@ const SalesTrendCharts = dynamic(() => import("@/components/competitions/SalesTr
   loading: () => <div className="h-64 flex items-center justify-center text-slate-400 text-sm">Loading charts…</div>,
 });
 
+const TABS = ["results", "corrections", "share"] as const;
+type Tab = (typeof TABS)[number];
+
 export default function CompetitionReportPage() {
   const params = useParams();
   const id = params.id as string;
@@ -31,6 +36,17 @@ export default function CompetitionReportPage() {
   const [loading, setLoading] = useState(true);
   const [viewType, setViewType] = useState<"current" | "total">("total");
   const [showBulkEntry, setShowBulkEntry] = useState(false);
+  const [tab, setTab] = useState<Tab>("results");
+
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab") as Tab;
+    if (TABS.includes(wanted)) setTab(wanted);
+  }, []);
+
+  const openTab = (next: Tab) => {
+    setTab(next);
+    window.history.replaceState(null, "", next === "results" ? window.location.pathname : `?tab=${next}`);
+  };
 
   useEffect(() => {
     fetchData();
@@ -319,13 +335,16 @@ export default function CompetitionReportPage() {
       <div className="bg-white border border-slate-200 p-5 sm:p-6 rounded-2xl shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 mb-8">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold tracking-wider uppercase mb-2">
-            <span>🏆 Live Leaderboard</span>
+            <span>🏆 {FORM_STATE_LABELS[competition.state]}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight">
             {competition.title}
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-1.5 flex flex-wrap items-center gap-3">
             <span className="bg-slate-100 px-2.5 py-0.5 rounded-md border border-slate-200 text-slate-700 font-semibold">Batch: {competition.batchName}</span>
+            <span className="text-slate-400">·</span>
+            <span>{formatPeriod(competition)}</span>
+            <a href={`/dashboard/competitions/${id}/edit`} className="font-semibold text-emerald-700 hover:underline">Change dates</a>
             <span className="text-slate-400">·</span>
             <span>Last updated: <strong className="text-slate-700 font-semibold">{new Date().toLocaleTimeString()}</strong></span>
           </p>
@@ -374,6 +393,32 @@ export default function CompetitionReportPage() {
         </div>
       </div>
 
+      <nav className="flex flex-wrap gap-2 mb-6" aria-label="Competition sections">
+        {([
+          ["results", "Results"],
+          ["corrections", "Correction requests"],
+          ["share", "Public link"],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            aria-current={tab === key ? "page" : undefined}
+            onClick={() => openTab(key)}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition flex items-center gap-2 ${
+              tab === key ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
+            }`}
+          >
+            {label}
+            {key === "corrections" && competition.pendingCorrections > 0 && (
+              <span className="bg-red-600 text-white text-xs px-2 py-0.5 rounded-full">{competition.pendingCorrections}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "corrections" && <CorrectionReview competitionId={id} onReviewed={fetchData} />}
+      {tab === "share" && <ShareResults competitionId={id} />}
+
+      {tab === "results" && <>
       {/* Stat Cards - Responsive Grid (2 cols mobile, 3 tablet, 5 desktop) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-5 mb-8">
         {[
@@ -540,6 +585,8 @@ export default function CompetitionReportPage() {
           dailyChartData={reportData.dailyChartData}
         />
       </div>
+
+      </>}
 
       {showBulkEntry && (
         <BulkDataGrid 

@@ -54,8 +54,18 @@ export async function competitionDirectory(actor: Actor, student = false) {
                 ...(identity ? { batchName: identity.batchName } : {}),
               },
               orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
+              omit: { publicToken: true },
             })
           : [];
+      const pending =
+        !student && forms.length
+          ? await tx.competitionCorrectionRequest.groupBy({
+              by: ["competitionId"],
+              where: { courseId: actor.courseId, status: "pending" },
+              _count: { _all: true },
+            })
+          : [];
+      const pendingOf = new Map(pending.map((p) => [p.competitionId, p._count._all]));
       const programs = isFeatureEnabled(course?.settings, "business_incubation")
         ? await tx.incubationProgram.findMany({
             where: {
@@ -90,6 +100,7 @@ export async function competitionDirectory(actor: Actor, student = false) {
           ...c,
           kind: "form",
           state: formState(c),
+          ...(student ? {} : { pendingCorrections: pendingOf.get(c.id) ?? 0 }),
           batchNames: [c.batchName],
           canOpen: true,
         })),

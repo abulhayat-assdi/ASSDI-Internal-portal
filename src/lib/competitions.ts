@@ -207,3 +207,62 @@ export function formState(
   if (c.endDate && toReportDate(c.endDate) < today) return "ended";
   return "running";
 }
+
+export const FORM_STATE_LABELS: Record<string, string> = {
+  scheduled: "Upcoming",
+  running: "Running",
+  ended: "Ended",
+};
+
+/** "01 Dec 2026 – 15 Dec 2026", or an open-ended range. */
+export function formatPeriod(c: { startDate: Date | string; endDate: Date | string | null }): string {
+  const start = formatReportDate(toReportDate(c.startDate));
+  return c.endDate ? `${start} – ${formatReportDate(toReportDate(c.endDate))}` : `${start} – no end date`;
+}
+
+/** Form values (YYYY-MM-DD) to check before saving. Returns an error message or null. */
+export function periodError(startDate: string, endDate: string): string | null {
+  if (!isValidReportDate(startDate)) return "Please choose the start date.";
+  if (endDate && !isValidReportDate(endDate)) return "Please choose a valid end date.";
+  if (endDate && endDate < startDate) return "The end date cannot be before the start date.";
+  return null;
+}
+
+/**
+ * Reads startDate / endDate (YYYY-MM-DD, whole Dhaka days) from a request body.
+ * A missing key leaves the stored value alone; an empty endDate clears it.
+ */
+export function parsePeriod(
+  body: { startDate?: unknown; endDate?: unknown },
+  current?: { startDate: Date; endDate: Date | null },
+): { error: string } | { startDate?: Date; endDate?: Date | null } {
+  const start = body.startDate === undefined ? toReportDate(current?.startDate) : String(body.startDate ?? "");
+  const end =
+    body.endDate === undefined
+      ? current?.endDate ? toReportDate(current.endDate) : ""
+      : String(body.endDate ?? "");
+  const error = periodError(start, end);
+  if (error) return { error };
+  return {
+    ...(body.startDate === undefined ? {} : { startDate: new Date(`${start}T00:00:00+06:00`) }),
+    ...(body.endDate === undefined ? {} : { endDate: end ? new Date(`${end}T23:59:59.999+06:00`) : null }),
+  };
+}
+
+/**
+ * Why a student cannot file a report for this day, or null. The day itself is
+ * only checked once staff have set an end date: before that, startDate is just
+ * the moment the form was created and earlier days are legitimate.
+ */
+export function reportWindowError(
+  c: { isActive: boolean; startDate: Date | string; endDate: Date | string | null },
+  reportDate: string,
+  today = toReportDate(),
+): string | null {
+  const state = formState(c, today);
+  if (state === "scheduled") return `This competition starts on ${formatReportDate(toReportDate(c.startDate))}.`;
+  if (state === "ended") return "This competition has ended and is no longer accepting reports.";
+  if (c.endDate && (reportDate < toReportDate(c.startDate) || reportDate > toReportDate(c.endDate)))
+    return `The report date must be within the competition: ${formatPeriod(c)}.`;
+  return null;
+}

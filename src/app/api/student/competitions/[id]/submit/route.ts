@@ -13,6 +13,7 @@ import {
   isTeamSubmissionOf,
   isValidReportDate,
   pickSchemaData,
+  reportWindowError,
   toReportDate,
   validateFormData,
 } from "@/lib/competitions";
@@ -47,8 +48,8 @@ export async function POST(
         });
         if (!competition || competition.batchName !== student.batchName)
           return fail("Competition not found", 404);
-        if (!competition.isActive)
-          return fail("This competition is no longer accepting reports.", 400);
+        const closed = reportWindowError(competition, toReportDate());
+        if (closed) return fail(closed, 400);
 
         const { group, canSubmitTeam } = await resolveTeam(
           tx,
@@ -84,6 +85,8 @@ export async function POST(
           return fail("Please select the report date.", 400);
         if (reportDate > toReportDate())
           return fail("You cannot submit a report for a future date.", 400);
+        const outside = reportWindowError(competition, reportDate);
+        if (outside) return fail(outside, 400);
 
         // Serialise same-day submits (a double click, or leader and deputy at
         // the same moment) so the duplicate check below cannot be raced.

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import PeriodFields from "@/components/competitions/PeriodFields";
+import { periodError, toReportDate } from "@/lib/competitions";
 import TrackingSettingsFields, { trackingSettingsError, TRACKING_DEFAULT_SECONDS } from "@/components/competitions/TrackingSettingsFields";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -33,6 +35,8 @@ export default function EditCompetitionPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [batchName, setBatchName] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [trackingEnabled, setTrackingEnabled] = useState(false);
   const [trackingInterval, setTrackingInterval] = useState<number | "">(TRACKING_DEFAULT_SECONDS);
@@ -70,6 +74,8 @@ export default function EditCompetitionPage() {
         setTitle(data.title || "");
         setDescription(data.description || "");
         setBatchName(data.batchName || "");
+        setStartDate(toReportDate(data.startDate));
+        setEndDate(data.endDate ? toReportDate(data.endDate) : "");
         setIsActive(data.isActive !== undefined ? data.isActive : true);
         setTrackingEnabled(!!data.trackingEnabled);
         setTrackingInterval(data.trackingIntervalSeconds || TRACKING_DEFAULT_SECONDS);
@@ -125,6 +131,13 @@ export default function EditCompetitionPage() {
       return;
     }
 
+    const dateError = periodError(startDate, endDate);
+    if (dateError) {
+      toast.error(dateError);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
     if (fields.length === 0) {
       toast.error("Please add at least one question");
       return;
@@ -154,6 +167,8 @@ export default function EditCompetitionPage() {
           batchName: batchName.trim(),
           schema: fields,
           isActive,
+          startDate,
+          endDate,
           trackingEnabled,
           trackingIntervalSeconds: trackingEnabled ? trackingInterval : undefined,
         })
@@ -192,9 +207,9 @@ export default function EditCompetitionPage() {
               Competitions
             </Link>
             <span>/</span>
-            <span className="text-slate-700 font-medium">Edit Form</span>
+            <span className="text-slate-700 font-medium">Dates & Form</span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-800">Edit Competition Form</h1>
+          <h1 className="text-2xl font-bold text-slate-800">Competition Dates & Form</h1>
         </div>
 
         <Link
@@ -243,11 +258,13 @@ export default function EditCompetitionPage() {
                 value={isActive ? "active" : "ended"} 
                 onChange={(e) => setIsActive(e.target.value === "active")}
               >
-                <option value="active">Active (Open for submissions)</option>
-                <option value="ended">Ended (Closed)</option>
+                <option value="active">Active (follows the dates below)</option>
+                <option value="ended">Ended (close now)</option>
               </select>
             </div>
           </div>
+
+          <PeriodFields startDate={startDate} endDate={endDate} isActive={isActive} onStart={setStartDate} onEnd={setEndDate} />
 
           <div>
             <label className="block text-sm font-medium mb-1">Description (Optional)</label>

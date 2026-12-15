@@ -2136,6 +2136,10 @@ model Competition {
   // Field location tracking from the Android app (see docs/ANDROID_PORTAL_APP_PLAN.md).
   trackingEnabled         Boolean @default(false) @map("tracking_enabled")
   trackingIntervalSeconds Int     @default(60) @map("tracking_interval_seconds")
+  // Public results link (no login). Null = not shared. Staff only: never send it
+  // to students; other routes leave it out of their queries.
+  publicToken     String? @unique @map("public_token")
+  publicShowNames Boolean @default(false) @map("public_show_names")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 

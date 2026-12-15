@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, canManageCompetitions } from "@/lib/auth";
-import { effectiveReportDate } from "@/lib/competitions";
+import { effectiveReportDate, formState } from "@/lib/competitions";
 import { loadProcurement } from "@/lib/competitionServer";
 
 export const dynamic = "force-dynamic";
@@ -12,25 +12,15 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const { searchParams } = new URL(req.url);
-    const isPublic =
-      searchParams.get("public") === "true" ||
-      req.headers.get("referer")?.includes("/competitions/");
     const user = await getSessionUser(req);
-
-    if (!isPublic && (!user || !canManageCompetitions(user))) {
+    // Every raw answer and roll number is in here, so staff only. Outsiders get
+    // the summary at /api/competitions/public/[token].
+    if (!user || !canManageCompetitions(user) || !user.courseId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    const courseId = user.courseId;
 
-    const courseId = user?.courseId || req.headers.get("x-course-id");
-    if (!courseId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Money owed by teams is for staff only; the public report never gets it.
-    const isStaff = Boolean(user && canManageCompetitions(user));
-
-    const { competition, groups, procurement } = await withCourseContext(
+    const { competition, groups, procurement, pendingCorrections } = await withCourseContext(
       { courseId, isSuperAdmin: false },
       async (tx) => {
         const competition = await tx.competition.findUnique({
@@ -49,10 +39,13 @@ export async function GET(
             })
           : [];
         const procurement =
-          competition && isStaff
+          competition
             ? (await loadProcurement(tx, courseId, competition)).entries
             : null;
-        return { competition, groups, procurement };
+        const pendingCorrections = await tx.competitionCorrectionRequest.count({
+          where: { courseId, competitionId: id, status: "pending" },
+        });
+        return { competition, groups, procurement, pendingCorrections };
       },
     );
 
@@ -78,9 +71,8 @@ export async function GET(
         effectiveDate: effectiveReportDate(s, competition.schema),
       })),
       groups,
-      // Lets the public report page hide staff-only tools (Data Explorer)
-      // from anonymous visitors.
-      isStaff,
+      state: formState(competition),
+      pendingCorrections,
       ...(procurement ? { procurement } : {}),
     });
   } catch (error) {

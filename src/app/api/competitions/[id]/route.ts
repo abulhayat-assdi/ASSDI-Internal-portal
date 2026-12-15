@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { parseTrackingSettings } from "@/lib/tracking/core";
+import { parsePeriod } from "@/lib/competitions";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, canManageCompetitions } from "@/lib/auth";
 
@@ -23,6 +24,8 @@ export async function GET(
       (tx) =>
         tx.competition.findUnique({
           where: { id, courseId, kind: "form" },
+          // Students can read this route; the share link is for staff only.
+          omit: { publicToken: true },
         }),
     );
 
@@ -56,7 +59,7 @@ export async function PUT(
       (tx) =>
         tx.competition.findFirst({
           where: { id, courseId, kind: "form" },
-          select: { id: true },
+          select: { id: true, startDate: true, endDate: true },
         }),
     );
     if (!form)
@@ -67,6 +70,9 @@ export async function PUT(
 
     const body = await req.json();
     const trackingInput = parseTrackingSettings(body);
+    const period = parsePeriod(body, form);
+    if ("error" in period)
+      return NextResponse.json({ error: period.error }, { status: 400 });
 
     const competition = await withCourseContext(
       { courseId, isSuperAdmin: false },
@@ -79,14 +85,14 @@ export async function PUT(
           });
         return tx.competition.update({
           where: { id, courseId, kind: "form" },
+          omit: { publicToken: true },
           data: {
             title: body.title,
             description: body.description,
             batchName: body.batchName,
             schema: body.schema,
             isActive: body.isActive,
-            startDate: body.startDate ? new Date(body.startDate) : undefined,
-            endDate: body.endDate ? new Date(body.endDate) : undefined,
+            ...period,
             ...trackingInput,
           },
         });
