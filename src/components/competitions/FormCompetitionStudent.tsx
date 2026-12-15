@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "react-hot-toast";
 import CompetitionFormFields from "@/components/competitions/CompetitionFormFields";
-import { formatAnswer, formatReportDate, validateFormData, type GroupMember } from "@/lib/competitions";
+import { formatAnswer, formatPeriod, formatReportDate, validateFormData, type GroupMember } from "@/lib/competitions";
 
 interface Submission {
   id: string;
@@ -33,7 +33,7 @@ interface Correction {
 }
 
 interface Detail {
-  competition: { id: string; title: string; description: string | null; batchName: string; schema: any[]; isActive: boolean };
+  competition: { id: string; title: string; description: string | null; batchName: string; schema: any[]; isActive: boolean; state: string; startDate: string; endDate: string | null };
   me: { roll: string; name: string };
   team: { id: string; groupName: string; members: GroupMember[]; role: "leader" | "deputy" | "member"; canSubmitTeam: boolean } | null;
   today: string;
@@ -324,7 +324,9 @@ export default function StudentCompetitionPage() {
           <span className="bg-white/20 border border-white/30 px-3 py-1 rounded-full">
             {team ? `${team.groupName} · ${ROLE_LABEL[team.role]}` : "No team"}
           </span>
-          {!competition.isActive && <span className="bg-red-500/80 border border-white/30 px-3 py-1 rounded-full">Ended</span>}
+          <span className="bg-white/20 border border-white/30 px-3 py-1 rounded-full">{formatPeriod(competition)}</span>
+          {competition.state === "ended" && <span className="bg-red-500/80 border border-white/30 px-3 py-1 rounded-full">Ended</span>}
+          {competition.state === "scheduled" && <span className="bg-sky-600/80 border border-white/30 px-3 py-1 rounded-full">Upcoming</span>}
         </div>
       </div>
 
@@ -347,8 +349,12 @@ export default function StudentCompetitionPage() {
       {/* Submit */}
       {tab === "submit" && (
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm">
-          {!competition.isActive ? (
-            <p className="p-10 text-center text-sm text-slate-500">This competition has ended and is no longer accepting reports.</p>
+          {competition.state !== "running" ? (
+            <p className="p-10 text-center text-sm text-slate-500">
+              {competition.state === "scheduled"
+                ? "This competition has not started yet. You can submit reports from the start date."
+                : "This competition has ended and is no longer accepting reports. You can still request a correction from My Reports or Team Data."}
+            </p>
           ) : (
             <form onSubmit={handleSubmit} className="p-5 sm:p-8 space-y-6">
               {/* Submission type */}

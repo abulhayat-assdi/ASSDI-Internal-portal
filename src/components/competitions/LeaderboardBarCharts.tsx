@@ -35,7 +35,7 @@ export default function LeaderboardBarCharts({
         </div>
       </div>
 
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+      {individualLeaderboard.length > 0 && <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <h3 className="font-bold text-slate-800 text-base mb-4 flex items-center gap-2">
           <span>🌟</span> Top 10 Individuals (Score)
         </h3>
@@ -50,7 +50,7 @@ export default function LeaderboardBarCharts({
             </BarChart>
           </ResponsiveContainer>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

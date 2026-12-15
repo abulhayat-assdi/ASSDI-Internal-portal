@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { STATUS_LABELS } from "@/lib/incubation/lifecycle";
+import { FORM_STATE_LABELS, formatPeriod } from "@/lib/competitions";
 import Link from "next/link";
 import {
   Trophy,
@@ -106,7 +107,7 @@ export default function CompetitionHub({
             <div className="inc-row inc-between">
               <Trophy size={22} />
               <span className={`inc-status ${c.state}`}>
-                {STATUS_LABELS[c.state] || c.state}
+                {(c.kind === "form" ? FORM_STATE_LABELS : STATUS_LABELS)[c.state] || c.state}
               </span>
             </div>
             <p className="inc-eyebrow" style={{ marginTop: 20 }}>
@@ -117,6 +118,7 @@ export default function CompetitionHub({
             <h2>{c.title}</h2>
             <p className="inc-sub">{c.description}</p>
             <p>{c.batchNames?.join(" · ")}</p>
+            {c.kind === "form" && <p className="inc-sub" style={{ marginBottom: 12 }}>{formatPeriod(c)}</p>}
             {student && (
               <p>
                 {c.team
@@ -187,7 +189,22 @@ Type the program name to confirm:`,
                   className="inc-btn"
                   href={"/dashboard/competitions/" + c.id + "/edit"}
                 >
-                  Edit form
+                  Dates & form
+                </Link>
+                <Link
+                  className="inc-btn"
+                  href={"/dashboard/competitions/" + c.id + "/report?tab=corrections"}
+                >
+                  Corrections
+                  {c.pendingCorrections > 0 && (
+                    <span className="inc-status pending">{c.pendingCorrections}</span>
+                  )}
+                </Link>
+                <Link
+                  className="inc-btn"
+                  href={"/dashboard/competitions/" + c.id + "/report?tab=share"}
+                >
+                  Public link
                 </Link>
                 <Link
                   className="inc-btn"

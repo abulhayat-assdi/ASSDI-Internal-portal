@@ -6,6 +6,7 @@ import { competitionDirectory } from "@/lib/competitionDirectory";
 import { failure } from "@/lib/incubation/http";
 import type { Actor } from "@/lib/incubation/server";
 import { parseTrackingSettings } from "@/lib/tracking/core";
+import { parsePeriod } from "@/lib/competitions";
 
 export const dynamic = "force-dynamic";
 
@@ -55,10 +56,14 @@ export async function POST(req: NextRequest) {
     }
 
     const trackingInput = parseTrackingSettings(body);
+    const period = parsePeriod(body);
+    if ("error" in period)
+      return NextResponse.json({ error: period.error }, { status: 400 });
     const competition = await withCourseContext(
       { courseId, isSuperAdmin: false },
       (tx) =>
         tx.competition.create({
+          omit: { publicToken: true },
           data: {
             courseId,
             title: body.title.trim(),
@@ -66,8 +71,7 @@ export async function POST(req: NextRequest) {
             batchName: body.batchName.trim(),
             schema: body.schema || [],
             isActive: body.isActive ?? true,
-            startDate: body.startDate ? new Date(body.startDate) : new Date(),
-            endDate: body.endDate ? new Date(body.endDate) : null,
+            ...period,
             ...trackingInput,
           },
         }),

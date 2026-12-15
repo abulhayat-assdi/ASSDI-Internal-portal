@@ -16,9 +16,12 @@ export async function GET(req: NextRequest) {
         const courseId = user.courseId;
         const { searchParams } = new URL(req.url);
 
+        // Limits the list to one competition, for its own dashboard.
+        const competitionId = searchParams.get("competitionId") || undefined;
+
         if (searchParams.get("count") === "pending") {
             const pending = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-                tx.competitionCorrectionRequest.count({ where: { courseId, status: "pending" } })
+                tx.competitionCorrectionRequest.count({ where: { courseId, competitionId, status: "pending" } })
             );
             return NextResponse.json({ pending });
         }
@@ -26,7 +29,7 @@ export async function GET(req: NextRequest) {
         const status = searchParams.get("status");
         const rows = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
             tx.competitionCorrectionRequest.findMany({
-                where: { courseId, ...(status && status !== "all" ? { status } : {}) },
+                where: { courseId, competitionId, ...(status && status !== "all" ? { status } : {}) },
                 orderBy: { createdAt: "desc" },
                 take: 300,
                 include: {
