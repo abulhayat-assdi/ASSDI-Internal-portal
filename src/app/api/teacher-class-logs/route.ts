@@ -24,11 +24,14 @@ const createSchema = z.object({
 });
 
 /**
- * GET /api/teacher-class-logs?from=&to=&batchName=&subjectId=&teacherUid=
+ * GET /api/teacher-class-logs?from=&to=&batchName=&subjectId=&teacherUid=&all=1
  *
  * A teacher always gets their own classes, whatever teacherUid they send:
  * the filter is applied here, not trusted from the client. Admins see every
  * teacher's and may narrow by teacherUid.
+ *
+ * The list is capped at 500 for the screens; an admin's Excel export sends
+ * all=1 to get every class in the filtered range.
  */
 export async function GET(req: NextRequest) {
     const user = await getSessionUser(req);
@@ -51,6 +54,7 @@ export async function GET(req: NextRequest) {
     }
 
     const teacherUid = admin ? requestedTeacher : user.id;
+    const everything = admin && searchParams.get("all") === "1";
 
     const logs = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
         tx.teacherClassLog.findMany({
@@ -62,7 +66,7 @@ export async function GET(req: NextRequest) {
                 ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
             },
             orderBy: [{ date: "desc" }, { startTime: "desc" }],
-            take: 500,
+            ...(everything ? {} : { take: 500 }),
         })
     );
 
