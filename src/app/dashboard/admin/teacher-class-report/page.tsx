@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { exportRowsToXlsx } from "@/lib/exportRows";
+import { useCourseName } from "@/contexts/BrandingContext";
 import { dhakaDate, formatClock, formatDuration } from "@/lib/teacherClassLog";
+import { addTeacherClassReportSheets, teacherClassReportFileName, type ReportClass } from "@/lib/teacherClassReportExport";
 
 interface Batch {
     id: string;
@@ -27,6 +28,7 @@ interface Totals {
 
 interface ClassLog {
     id: string;
+    teacherUid: string;
     teacherName: string;
     batchName: string;
     subjectName: string;
@@ -45,6 +47,7 @@ const inputCls =
 const monthStart = () => `${dhakaDate().slice(0, 8)}01`;
 
 export default function TeacherClassReportPage() {
+    const courseName = useCourseName();
     const [batches, setBatches] = useState<Batch[]>([]);
     const [teachers, setTeachers] = useState<{ id: string; displayName: string }[]>([]);
     const [subjects, setSubjects] = useState<{ id: string; name: string }[]>([]);
@@ -61,6 +64,7 @@ export default function TeacherClassReportPage() {
     const [totals, setTotals] = useState<Totals | null>(null);
     const [logs, setLogs] = useState<ClassLog[]>([]);
     const [loading, setLoading] = useState(true);
+    const [exporting, setExporting] = useState(false);
 
     useEffect(() => {
         fetch("/api/schedule/batches")
@@ -106,45 +110,70 @@ export default function TeacherClassReportPage() {
         load();
     }, [load]);
 
-    const exportSummary = async () => {
-        if (!rows.length) return toast.error("এক্সপোর্ট করার মতো কিছু নেই।");
-        await exportRowsToXlsx({
-            fileName: `teacher-class-summary-${from}_${to}`,
-            sheetName: "Summary",
-            rows: rows.map((r) => ({
-                Teacher: r.teacherName,
-                Classes: r.classes,
-                "Active Days": r.activeDays,
-                "Total Minutes": r.totalMinutes,
-                "Total Time": formatDuration(r.totalMinutes),
-            })),
-        });
-    };
+    // One workbook for the report as filtered: Summary + a Date × Teacher class matrix.
+    const exportExcel = async () => {
+        if (!totals?.classes) return toast.error("এক্সপোর্ট করার মতো কিছু নেই।");
+        setExporting(true);
+        try {
+            const params = new URLSearchParams({ from, to, all: "1" });
+            if (teacherUid) params.set("teacherUid", teacherUid);
+            if (subjectId) params.set("subjectId", subjectId);
+            if (batchName) params.set("batchName", batchName);
+            // Re-fetched without the on-screen 500-row cap, so every class is in the file.
+            const res = await fetch(`/api/teacher-class-logs?${params}`);
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "এক্সপোর্ট করা যায়নি।");
+            const classes: ReportClass[] = data.logs;
+            if (!classes.length) return toast.error("এক্সপোর্ট করার মতো কিছু নেই।");
 
-    const exportDetails = async () => {
-        if (!logs.length) return toast.error("এক্সপোর্ট করার মতো কিছু নেই।");
-        await exportRowsToXlsx({
-            fileName: `teacher-classes-${from}_${to}`,
-            sheetName: "Classes",
-            rows: logs.map((l) => ({
-                Date: l.date,
-                Teacher: l.teacherName,
-                Batch: l.batchName,
-                Subject: l.subjectName,
-                "Class Topic": l.topic,
-                "Start Time": l.startTime,
-                "End Time": l.endTime,
-                "Duration (min)": l.durationMin,
-                "Entered By": l.enteredByAdmin ? `${l.enteredByName} (admin)` : "Teacher",
-            })),
-        });
+            const { default: ExcelJS } = await import("exceljs");
+            const workbook = new ExcelJS.Workbook();
+            addTeacherClassReportSheets(
+                workbook,
+                {
+                    courseName,
+                    from,
+                    to,
+                    filters: [
+                        { label: "Teacher", value: teachers.find((t) => t.id === teacherUid)?.displayName ?? "" },
+                        { label: "Subject", value: subjects.find((x) => x.id === subjectId)?.name ?? "" },
+                        { label: "Batch", value: batchName },
+                    ],
+                },
+                classes
+            );
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = teacherClassReportFileName(from, to);
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "এক্সপোর্ট করা যায়নি।");
+        } finally {
+            setExporting(false);
+        }
     };
 
     return (
         <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold text-slate-800">Teacher Class Report</h1>
-                <p className="text-slate-500 text-sm mt-1">কোন শিক্ষক কতগুলো ক্লাস নিয়েছেন এবং মোট কতক্ষণ।</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl font-bold text-slate-800">Teacher Class Report</h1>
+                    <p className="text-slate-500 text-sm mt-1">কোন শিক্ষক কতগুলো ক্লাস নিয়েছেন এবং মোট কতক্ষণ।</p>
+                </div>
+                <button
+                    onClick={exportExcel}
+                    disabled={loading || exporting || !totals?.classes}
+                    title="Summary ও ক্লাসের বিস্তারিত — একটি Excel ফাইলে"
+                    className="text-sm px-4 py-2 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                    {exporting ? "Exporting..." : "Export Excel"}
+                </button>
             </div>
 
             {/* Filters */}
@@ -213,9 +242,6 @@ export default function TeacherClassReportPage() {
             <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
                 <div className="flex items-center justify-between p-4 border-b border-slate-100">
                     <p className="text-sm font-semibold text-slate-700">শিক্ষকভিত্তিক সারসংক্ষেপ</p>
-                    <button onClick={exportSummary} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
-                        Export Excel
-                    </button>
                 </div>
                 {loading ? (
                     <div className="p-10 text-center text-slate-400 text-sm">লোড হচ্ছে...</div>
@@ -255,9 +281,6 @@ export default function TeacherClassReportPage() {
                         className="text-sm font-semibold text-slate-700 hover:text-emerald-700"
                     >
                         ক্লাসের বিস্তারিত ({logs.length}) {showDetails ? "▲" : "▼"}
-                    </button>
-                    <button onClick={exportDetails} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
-                        Export Excel
                     </button>
                 </div>
                 {showDetails && (
