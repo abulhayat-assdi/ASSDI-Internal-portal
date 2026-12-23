@@ -123,6 +123,13 @@ export const findStudentByRoll = async (batchName: string, roll: string): Promis
 
 // ─── Backward-compat aliases ─────────────────────────────────
 
+/** Like getAllBatchInfo, but throws when loading fails, so a failure is never shown as "no students". */
+export async function loadAllBatchInfo(): Promise<BatchStudent[]> {
+    const res = await fetch("/api/batch-info?all=true", { cache: "no-store" });
+    if (!res.ok) throw new Error("Could not load students.");
+    return res.json();
+}
+
 /** Alias for getAllBatchStudents */
 export const getAllBatchInfo = getAllBatchStudents;
 

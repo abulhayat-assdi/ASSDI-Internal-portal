@@ -9,8 +9,14 @@
 // Kept free of browser APIs so it can be tested in Node; the page loads
 // exceljs on demand and passes the workbook in.
 
-import type { Border, Borders, Cell, Fill, Workbook, Worksheet, WorksheetView } from "exceljs";
+import type { Workbook, Worksheet } from "exceljs";
+import {
+    BAND_FILL, HEAD_COLOR, INFO_FILL, TITLE_COLOR, TOTAL_FILL, WHITE,
+    box, formatReportDate, frozenView, medium, solid, styleHeading, thin,
+} from "@/lib/excelReportStyle";
 import { TIME_RE, toMinutes } from "@/lib/teacherClassLog";
+
+export { formatReportDate, frozenView };
 
 export interface ReportClass {
     id: string;
@@ -50,15 +56,7 @@ export const TIME_FORMAT = "h:mm AM/PM";
 export const DURATION_FORMAT = '[h]"h" mm"m"';
 export const GROUP_HEADERS = ["Start Time", "End Time", "Duration", "Comments"] as const;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-/** "2026-12-05" → "05 Dec 2026"; empty → "All dates". */
-export function formatReportDate(date: string): string {
-    if (!date) return "All dates";
-    const [y, m, d] = date.split("-");
-    return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
-}
 
 /** "2026-12-05" → "Saturday" (the date is a calendar day, so read it in UTC). */
 export function dayName(date: string): string {
@@ -138,43 +136,6 @@ const GROUP_COLORS: [string, string][] = [
     ["FF15803D", "FFDCFCE7"], // green
     ["FFC2410C", "FFFFEDD5"], // orange
 ];
-const TITLE_COLOR = "FF064E3B";
-const HEAD_COLOR = "FF047857";
-const INFO_FILL = "FFECFDF5";
-const BAND_FILL = "FFF8FAFC";
-const TOTAL_FILL = "FFD1FAE5";
-const WHITE = "FFFFFFFF";
-
-const solid = (argb: string): Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
-const thin: Partial<Border> = { style: "thin", color: { argb: "FFCBD5E1" } };
-const medium: Partial<Border> = { style: "medium", color: { argb: "FF64748B" } };
-const box = (left: Partial<Border> = thin): Partial<Borders> => ({ top: thin, bottom: thin, left, right: thin });
-
-function styleHeading(cell: Cell, fill: string, color = WHITE) {
-    cell.font = { bold: true, color: { argb: color }, size: 11 };
-    cell.fill = solid(fill);
-    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-    cell.border = box();
-}
-
-/** "A1"-style address; col and row are 1-based. */
-function address(col: number, row: number): string {
-    let letters = "";
-    for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
-    return `${letters}${row}`;
-}
-
-/**
- * Freeze the top `ySplit` rows and left `xSplit` columns, opening at the first
- * scrolling cell. The active cell must sit in that scrolling pane: ExcelJS
- * otherwise leaves it at A1 (inside the frozen area), and Excel then scrolls
- * the lower pane back to row 1, so the headings show twice when the file opens.
- */
-export function frozenView(xSplit: number, ySplit: number): Partial<WorksheetView> {
-    const cell = address(xSplit + 1, ySplit + 1);
-    return { state: "frozen", xSplit, ySplit, topLeftCell: cell, activeCell: cell };
-}
-
 /** Title, course and period lines across the top of a sheet; returns the next free row. */
 function writeHeaderBlock(sheet: Worksheet, title: string, header: ReportHeader, width: number): number {
     const lines: [string, number, boolean][] = [

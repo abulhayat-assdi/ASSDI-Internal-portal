@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
-import { StudentBatchInfo, saveBatchInfo, getAllBatchInfo, getBatchDates, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
+import { StudentBatchInfo, saveBatchInfo, loadAllBatchInfo, getBatchDates, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
 import Button from "@/components/ui/Button";
 import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel } from "@/lib/currentlyDoing";
 import BatchDatesEditor from "@/components/students/BatchDatesEditor";
@@ -12,8 +12,6 @@ import RegistrationLockPanel from "@/components/students/RegistrationLockPanel";
 import toast from "react-hot-toast";
 import {
     SHEET_COLUMNS,
-    SHEET_LABELS,
-    TEXT_COLUMNS,
     parseDelimited,
     detectHeader,
     cleanSheetValue,
@@ -27,19 +25,23 @@ import {
 } from "@/lib/batchSheet";
 import { normalizePhone } from "@/lib/studentProfileFields";
 import { BATCH_END_DATE_LABEL, BATCH_START_DATE_LABEL, batchDateToUtc, type BatchDateRecord } from "@/lib/batchDates";
-import { addBatchDatesSheet } from "@/lib/batchDatesExport";
+import { addBatchInfoSheets, summarizeBatches } from "@/lib/batchInfoExport";
+import { useCourseName } from "@/contexts/BrandingContext";
+import { dhakaDate } from "@/lib/teacherClassLog";
 
 const batchDateFormatter = new Intl.DateTimeFormat("en-GB", {
     day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
 });
 
+function BatchDateText({ date }: { date?: string | null }) {
+    return date ? <time dateTime={date}>{batchDateFormatter.format(batchDateToUtc(date))}</time> : <>—</>;
+}
+
 function BatchDateLine({ label, date }: { label: string; date?: string | null }) {
     return (
         <div className="flex flex-wrap items-baseline gap-x-1.5">
             <dt className="text-gray-500">{label}</dt>
-            <dd className="font-medium text-gray-800">
-                {date ? <time dateTime={date}>{batchDateFormatter.format(batchDateToUtc(date))}</time> : "—"}
-            </dd>
+            <dd className="font-medium text-gray-800"><BatchDateText date={date} /></dd>
         </div>
     );
 }
@@ -118,17 +120,6 @@ const ArrowDownTrayIcon = (props: IconProps) => (
     </svg>
 );
 
-interface BatchStatItem {
-    id: string;
-    total: number;
-    completed: number;
-    incomplete: number;
-    expelled: number;
-    job: number;
-    business: number;
-    furtherStudy: number;
-}
-
 interface OverviewStat {
     label: string;
     value?: string;
@@ -190,11 +181,13 @@ const MIN_GRID_COL_WIDTH = 56;
 export default function AllBatchInfoPage() {
     const confirm = useConfirm();
     const { userProfile } = useAuth();
+    const courseName = useCourseName();
     const isAdmin = userProfile?.role === "admin" || userProfile?.role === "super_admin";
     const [allStudents, setAllStudents] = useState<StudentBatchInfo[]>([]);
     const [batchDates, setBatchDates] = useState<Map<string, BatchDateRecord> | null>(null);
     const [dateEditorBatch, setDateEditorBatch] = useState<BatchDateRecord | null>(null);
     const [loading, setLoading] = useState(true);
+    const [studentsFailed, setStudentsFailed] = useState(false);
 
     // Add Batch Modal State
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -296,16 +289,18 @@ export default function AllBatchInfoPage() {
         setLoading(true);
         try {
             const [students, dates] = await Promise.all([
-                getAllBatchInfo(),
+                loadAllBatchInfo(),
                 getBatchDates().catch(error => {
                     console.error("Error fetching batch dates:", error);
                     return null;
                 }),
             ]);
             setAllStudents(students);
+            setStudentsFailed(false);
             setBatchDates(dates && new Map(dates.map(batch => [batch.name, batch])));
         } catch (error) {
             console.error("Error fetching batch info:", error);
+            setStudentsFailed(true);
         } finally {
             setLoading(false);
         }
@@ -385,28 +380,10 @@ export default function AllBatchInfoPage() {
 
     const isSearchActive = studentSearchQuery.trim() !== "" || selectedSearchBatch !== "all";
 
-    // Batch-wise Aggregation (always over ALL students for the breakdown table)
-    const batchStatsMap = allStudents.reduce((acc, student) => {
-        if (!acc[student.batchName]) {
-            acc[student.batchName] = {
-                id: student.batchName,
-                total: 0, completed: 0, incomplete: 0, expelled: 0, job: 0, business: 0, furtherStudy: 0
-            };
-        }
-        const b = acc[student.batchName];
-        b.total += 1;
-        if (student.courseStatus === "Completed") b.completed += 1;
-        if (student.courseStatus === "Incomplete") b.incomplete += 1;
-        if (student.courseStatus === "Expelled") b.expelled += 1;
-        if (student.currentlyDoing === "Job") b.job += 1;
-        if (student.currentlyDoing === "Business") b.business += 1;
-        if (isStudyingFurther(student.currentlyDoing)) b.furtherStudy += 1;
-        return acc;
-    }, {} as Record<string, BatchStatItem>);
-
-    const batchWiseData = Object.values(batchStatsMap).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
     const uniqueBatchesList = Array.from(new Set([...allStudents.map(s => s.batchName), ...(batchDates?.keys() ?? [])]))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    // Batch-wise breakdown, always over all students; the Excel export uses the same figures.
+    const batchWiseData = summarizeBatches(uniqueBatchesList, allStudents, batchDates ?? new Map());
 
     const handleSelectExistingBatch = (batchName: string) => {
         setNewBatchName(batchName);
@@ -809,82 +786,31 @@ export default function AllBatchInfoPage() {
         }
     };
 
-    // Export built to be edited in Excel and imported back: the student list is
-    // the first sheet with its header in row 1, header + Batch/Roll/Name frozen,
-    // an autofilter, and Roll/Phone/DOB/NID typed as text so Excel can't turn
-    // them into numbers, dates or ####. Empty fields stay empty (no "-").
+    // A styled report (Summary + Students) that can also be edited in Excel and
+    // imported back — see lib/batchInfoExport.
     const executeExportExcel = async (batchName: string) => {
         if (!batchDates) return;
         try {
             // Loaded on demand — only paid for when an admin actually exports.
             const { default: ExcelJS } = await import("exceljs");
             const isAll = batchName === "all";
-            const currentExportStudents = (isAll ? allStudents : allStudents.filter(s => s.batchName === batchName))
-                .slice()
-                .sort((a, b) =>
-                    a.batchName.localeCompare(b.batchName, undefined, { numeric: true, sensitivity: "base" }) ||
-                    (a.roll || "").localeCompare(b.roll || "", undefined, { numeric: true, sensitivity: "base" })
-                );
-
+            const today = dhakaDate();
             const wb = new ExcelJS.Workbook();
-            const ws = wb.addWorksheet("Students", { views: [{ state: "frozen", xSplit: 3, ySplit: 1 }] });
-
-            const widthOf = (key: string) => Math.max(10, Math.round((GRID_COLUMN_META.find(c => c.key === key)?.width ?? 120) / 7.5));
-            ws.columns = [
-                { header: "Batch", key: "batch", width: 14, style: { numFmt: "@" } },
-                ...COLUMNS.map(key => ({
-                    header: SHEET_LABELS[key],
-                    key,
-                    width: key === "dob" ? 14 : widthOf(key),
-                    style: (TEXT_COLUMNS as readonly string[]).includes(key) ? { numFmt: "@" } : {},
-                })),
-            ];
-
-            currentExportStudents.forEach(s => {
-                const rec = s as unknown as Record<string, unknown>;
-                const row: Record<string, string | number> = { batch: s.batchName || "" };
-                for (const key of COLUMNS) {
-                    const v = rec[key];
-                    if (key === "salary") row[key] = Number(v) || "";
-                    else if (key === "currentlyDoing") row[key] = currentlyDoingLabel(v) || "";
-                    else if (key === "dob") row[key] = normalizeDob(v);
-                    else row[key] = v == null ? "" : String(v);
-                }
-                ws.addRow(row);
+            addBatchInfoSheets(wb, {
+                courseName,
+                generatedOn: today,
+                batchNames: isAll ? uniqueBatchesList : [batchName],
+                students: isAll ? allStudents : allStudents.filter(s => s.batchName === batchName),
+                datesByBatch: batchDates,
+                single: !isAll,
             });
-
-            const header = ws.getRow(1);
-            header.font = { bold: true, color: { argb: "FFFFFFFF" } };
-            header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A5F" } };
-            header.alignment = { vertical: "middle" };
-            header.height = 20;
-            ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS.length + 1 } };
-
-            // Summary on its own sheet, so the student sheet stays importable.
-            const sum = wb.addWorksheet("Summary");
-            const count = (pred: (s: StudentBatchInfo) => boolean) => currentExportStudents.filter(pred).length;
-            sum.columns = [{ header: "Metric", key: "m", width: 28 }, { header: "Value", key: "v", width: 18 }];
-            sum.addRows([
-                { m: isAll ? "Completed Batches" : "Batch Name", v: isAll ? uniqueBatchesCount : batchName },
-                { m: "Total Student Admitted", v: currentExportStudents.length },
-                { m: "Students Completed", v: count(s => s.courseStatus === "Completed") },
-                { m: "Incomplete", v: count(s => s.courseStatus === "Incomplete") },
-                { m: "Expelled", v: count(s => s.courseStatus === "Expelled") },
-                { m: "Employed / Job", v: count(s => s.currentlyDoing === "Job") },
-                { m: "Doing Business", v: count(s => s.currentlyDoing === "Business") },
-                { m: "Studying Further", v: count(s => isStudyingFurther(s.currentlyDoing)) },
-                { m: "Students Earning / Month", v: currentExportStudents.reduce((t, s) => t + (Number(s.salary) || 0), 0) },
-            ]);
-            sum.getRow(1).font = { bold: true };
-
-            addBatchDatesSheet(wb, isAll ? uniqueBatchesList : [batchName], batchDates);
 
             const buffer = await wb.xlsx.writeBuffer();
             const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `Batch_Data_${isAll ? "All" : batchName}_${new Date().toISOString().split("T")[0]}.xlsx`;
+            a.download = `Batch_Data_${isAll ? "All" : batchName}_${today}.xlsx`;
             document.body.appendChild(a);
             a.click();
             a.remove();
@@ -955,7 +881,7 @@ export default function AllBatchInfoPage() {
                 <div className="shrink-0">
                     <button
                         onClick={() => setIsExportModalOpen(true)}
-                        disabled={loading || !batchDates}
+                        disabled={loading || !batchDates || studentsFailed}
                         className="w-full md:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-[#f0fdf4] text-[#059669] border border-[#059669]/20 text-sm font-semibold rounded-xl hover:bg-[#dcfce7] transition-colors shadow-sm whitespace-nowrap disabled:opacity-50"
                         title="Download Data to Excel"
                     >
@@ -965,9 +891,9 @@ export default function AllBatchInfoPage() {
                 </div>
             </div>
 
-            {!loading && !batchDates && (
+            {!loading && (studentsFailed || !batchDates) && (
                 <div role="status" className="flex items-center gap-3 text-sm text-gray-700">
-                    Could not load batch dates.
+                    {studentsFailed ? "Could not load student data." : "Could not load batch dates."}
                     <Button size="sm" variant="outline" onClick={fetchData}>Retry</Button>
                 </div>
             )}
@@ -1184,13 +1110,90 @@ export default function AllBatchInfoPage() {
                 </div>
             )}
 
+            {/* Batch-wise Breakdown Section (only for All Batches) */}
+            {!loading && !studentsFailed && !isBatchFiltered && (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden transform transition-all duration-300">
+                    <div className="px-6 py-5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+                        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                            <UserGroupIcon className="w-5 h-5 text-gray-500" />
+                            Batch-wise Breakdown ({allStudents.length} Students Total)
+                        </h2>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
+                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Batch No.</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Batch Status</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_START_DATE_LABEL}</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_END_DATE_LABEL}</th>
+                                    {isAdmin && <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Dates</th>}
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Total Students</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Completed</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Incomplete</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Expelled</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Job</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Business</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {batchWiseData.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={isAdmin ? 12 : 11} className="px-6 py-8 text-center text-gray-500 italic">
+                                            No batch data has been added yet. Add a batch to see breakdown.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    batchWiseData.map((batch, idx) => (
+                                        <tr
+                                            key={batch.name}
+                                            className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
+                                        >
+                                            <td className="px-3 py-3 whitespace-nowrap border-b border-gray-200 border-r">
+                                                <div className="font-semibold text-gray-900">{batch.name}</div>
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                                {batch.status ? (
+                                                    <span className={`px-2 py-1 rounded text-xs font-semibold ${batch.status === "Running" ? "bg-blue-50 text-blue-700" : "bg-emerald-50 text-emerald-700"}`}>{batch.status}</span>
+                                                ) : "—"}
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.startDate} /></td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.endDate} /></td>
+                                            {isAdmin && (
+                                                <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                                    <button type="button" disabled={!batchDates?.has(batch.name)}
+                                                        onClick={() => setDateEditorBatch(batchDates?.get(batch.name) ?? null)}
+                                                        aria-label={`Edit dates for ${batch.name}`}
+                                                        className="rounded-lg border border-emerald-600/30 px-3 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-50">
+                                                        {batch.startDate || batch.endDate ? "Edit" : "Set dates"}
+                                                    </button>
+                                                </td>
+                                            )}
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
             {/* Overview Stats Grid */}
             {loading ? (
                 <div className="flex items-center justify-center p-12">
                     <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-[#059669]"></div>
                     <span className="ml-3 text-gray-500">Loading metrics...</span>
                 </div>
-            ) : (
+            ) : !studentsFailed && (
                 <div className="space-y-8">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                         {overviewStats.map((stat, index) => {
@@ -1467,62 +1470,6 @@ export default function AllBatchInfoPage() {
                                                     👁 View
                                                 </button>
                                             </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
-
-            {/* Batch-wise Breakdown Section (only for All Batches) */}
-            {!loading && !isBatchFiltered && (
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden transform transition-all duration-300">
-                    <div className="px-6 py-5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-                        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                            <UserGroupIcon className="w-5 h-5 text-gray-500" />
-                            Batch-wise Breakdown ({totalStudents} Students Total)
-                        </h2>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                            <thead>
-                                <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
-                                    <th className="px-6 py-4 font-medium border border-[#2d5278]">Batch No.</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Total Students</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Completed</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Incomplete</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Expelled</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Job</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Business</th>
-                                    <th className="px-6 py-4 font-medium text-center border border-[#2d5278]">Studying Further</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {batchWiseData.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={8} className="px-6 py-8 text-center text-gray-500 italic">
-                                            No batch data has been added yet. Add a batch to see breakdown.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    batchWiseData.map((batch, idx) => (
-                                        <tr
-                                            key={idx}
-                                            className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
-                                        >
-                                            <td className="px-6 py-4 whitespace-nowrap border-b border-gray-200 border-r">
-                                                <div className="font-semibold text-gray-900">{batch.id}</div>
-                                            </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
                                         </tr>
                                     ))
                                 )}
