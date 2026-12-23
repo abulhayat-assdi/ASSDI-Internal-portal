@@ -13,6 +13,16 @@ describe("incubation evidence access", () => {
     });
 });
 
+describe("feedback attachments", () => {
+    it("are never served or deleted by raw path, not even for staff", async () => {
+        const admin = { id: "admin", email: "admin@test.local", displayName: "Administrator", role: "admin", courseId: "course" };
+        for (const storedPath of ["feedback/course/a.png", "uploads/feedback/course/a.png"]) {
+            await expect(authorizeFileRead(storedPath, admin)).resolves.toMatchObject({ allowed: false, status: 403 });
+            await expect(authorizeFileDelete(storedPath, admin)).resolves.toMatchObject({ allowed: false, status: 403 });
+        }
+    });
+});
+
 describe("normalizeStoredPath", () => {
     it("canonicalises the prefixes the various upload routes have written", () => {
         expect(normalizeStoredPath("uploads/homework/u1/a.pdf")).toBe("homework/u1/a.pdf");

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatFileSize } from "@/components/feedback/AttachmentList";
+import MyFeedbackList from "@/components/feedback/MyFeedbackList";
+import { checkFeedbackFile, FEEDBACK_FILE_ACCEPT, MAX_FEEDBACK_FILES } from "@/lib/feedbackFiles";
 import * as feedbackService from "@/services/feedbackService";
 import type { FeedbackCategory } from "@/services/feedbackService";
 
@@ -12,6 +15,8 @@ const CATEGORY_OPTIONS: { value: FeedbackCategory; label: string }[] = [
     { value: "Other", label: "Other" },
 ];
 
+const CATEGORY_LABELS = Object.fromEntries(CATEGORY_OPTIONS.map((o) => [o.value, o.label])) as Record<FeedbackCategory, string>;
+
 export default function StudentFeedbackPage() {
     const [category, setCategory] = useState<FeedbackCategory>("CourseContent");
     const [rating, setRating] = useState(5);
@@ -22,9 +27,55 @@ export default function StudentFeedbackPage() {
     const [openForms, setOpenForms] = useState<feedbackService.OpenFeedbackForm[]>([]);
     const [formId, setFormId] = useState<string | null>(null);
 
+    const [files, setFiles] = useState<File[]>([]);
+    const fileInput = useRef<HTMLInputElement>(null);
+    const [tab, setTab] = useState<"new" | "mine">("new");
+    // null = not loaded yet (or the load failed).
+    const [mine, setMine] = useState<feedbackService.MyFeedback[] | null>(null);
+    const [mineError, setMineError] = useState("");
+
+    const loadMine = useCallback(async () => {
+        try {
+            const items = await feedbackService.getMyFeedback();
+            setMine(items);
+            setMineError("");
+            return items;
+        } catch (err) {
+            setMineError(err instanceof Error ? err.message : "ফিডব্যাক লোড করা যায়নি।");
+            return [];
+        }
+    }, []);
+
     useEffect(() => {
         feedbackService.getOpenFeedbackForms().then(setOpenForms);
-    }, []);
+        loadMine();
+    }, [loadMine]);
+
+    const newReplies = mine?.filter((f) => f.isNewReply).length ?? 0;
+
+    const openNewTab = () => {
+        setTab("new");
+        // The "new reply" labels stay up while the list is open, then clear.
+        setMine((prev) => prev?.map((f) => ({ ...f, isNewReply: false })) ?? null);
+    };
+
+    const openMine = async () => {
+        setTab("mine");
+        const unseen = (await loadMine()).filter((f) => f.isNewReply).map((f) => f.id);
+        if (unseen.length) await feedbackService.markRepliesSeen(unseen).catch(() => undefined);
+    };
+
+    const addFiles = (picked: File[]) => {
+        const problem =
+            picked.map(checkFeedbackFile).find(Boolean) ??
+            (files.length + picked.length > MAX_FEEDBACK_FILES ? `সর্বোচ্চ ${MAX_FEEDBACK_FILES}টি ফাইল দেওয়া যাবে।` : null);
+        if (problem) {
+            setError(problem);
+            return;
+        }
+        setError("");
+        setFiles((prev) => [...prev, ...picked]);
+    };
 
     const activeForm = openForms.find((f) => f.id === formId) ?? null;
 
@@ -37,9 +88,11 @@ export default function StudentFeedbackPage() {
         setError("");
         setSubmitting(true);
         try {
-            await feedbackService.submitFeedback(category, message.trim(), rating, activeForm?.id);
+            await feedbackService.submitFeedback(category, message.trim(), rating, activeForm?.id, files);
             setSubmitted(true);
             setMessage("");
+            setFiles([]);
+            loadMine();
             setRating(5);
             setCategory("CourseContent");
         } catch (err) {
@@ -61,7 +114,36 @@ export default function StudentFeedbackPage() {
                 </div>
             </div>
 
-            {openForms.length > 0 && !submitted && (
+            <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl">
+                {([["new", "ফিডব্যাক দিন"], ["mine", "আমার ফিডব্যাক ও রিপ্লাই"]] as const).map(([key, label]) => (
+                    <button
+                        key={key}
+                        type="button"
+                        aria-pressed={tab === key}
+                        onClick={key === "mine" ? openMine : openNewTab}
+                        className={`flex-1 px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${
+                            tab === key ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
+                        }`}
+                    >
+                        {label}
+                        {key === "mine" && tab !== "mine" && newReplies > 0 && (
+                            <span className="ml-2 px-2 py-0.5 bg-red-600 text-white text-xs font-bold rounded-full">{newReplies}</span>
+                        )}
+                    </button>
+                ))}
+            </div>
+
+            {tab === "mine" && (
+                mineError ? (
+                    <div className="p-3 bg-red-50 text-red-700 border border-red-100 rounded-lg text-sm">{mineError}</div>
+                ) : mine ? (
+                    <MyFeedbackList items={mine} labels={CATEGORY_LABELS} />
+                ) : (
+                    <div className="py-10 text-center text-sm text-gray-500">লোড হচ্ছে...</div>
+                )
+            )}
+
+            {tab === "new" && openForms.length > 0 && !submitted && (
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 space-y-3">
                     <h2 className="text-sm font-semibold text-gray-700">খোলা ফিডব্যাক ফর্ম</h2>
                     <div className="space-y-2">
@@ -87,7 +169,7 @@ export default function StudentFeedbackPage() {
                 </div>
             )}
 
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
+            {tab === "new" && <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
                 {activeForm && !submitted && (
                     <div className="mb-5 p-3 bg-emerald-50 border border-emerald-100 rounded-xl">
                         <p className="text-xs font-semibold text-emerald-700">প্রশ্ন</p>
@@ -102,7 +184,7 @@ export default function StudentFeedbackPage() {
                             </svg>
                         </div>
                         <h3 className="text-lg font-bold text-gray-900">ধন্যবাদ!</h3>
-                        <p className="text-gray-500 text-sm mt-1">আপনার ফিডব্যাক গ্রহণ করা হয়েছে।</p>
+                        <p className="text-gray-500 text-sm mt-1">আপনার ফিডব্যাক গ্রহণ করা হয়েছে। রিপ্লাই এলে “আমার ফিডব্যাক ও রিপ্লাই” ট্যাবে দেখতে পাবেন।</p>
                         <button
                             onClick={() => { setSubmitted(false); setFormId(null); }}
                             className="mt-6 px-5 py-2.5 bg-[#059669] text-white text-sm font-bold rounded-xl hover:bg-[#047857] transition-colors"
@@ -166,6 +248,55 @@ export default function StudentFeedbackPage() {
                             />
                         </div>
 
+                        <div>
+                            <p className="block text-sm font-semibold text-gray-700 mb-2">ছবি বা ফাইল (ঐচ্ছিক)</p>
+                            <input
+                                ref={fileInput}
+                                type="file"
+                                multiple
+                                accept={FEEDBACK_FILE_ACCEPT}
+                                aria-label="ছবি বা ফাইল যোগ করুন"
+                                className="hidden"
+                                onChange={(e) => {
+                                    addFiles(Array.from(e.target.files ?? []));
+                                    e.target.value = "";
+                                }}
+                            />
+                            {files.length > 0 && (
+                                <ul className="space-y-2 mb-2">
+                                    {files.map((f, i) => (
+                                        <li key={`${f.name}-${i}`} className="flex items-center gap-3 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm">
+                                            <span aria-hidden>📎</span>
+                                            <span className="flex-1 min-w-0 truncate text-gray-800">{f.name}</span>
+                                            <span className="text-xs text-gray-500 flex-shrink-0">{formatFileSize(f.size)}</span>
+                                            <button
+                                                type="button"
+                                                disabled={submitting}
+                                                onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                                                aria-label={`${f.name} বাদ দিন`}
+                                                className="p-1 text-red-600 font-bold"
+                                            >
+                                                ✕
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {files.length < MAX_FEEDBACK_FILES && (
+                                <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => fileInput.current?.click()}
+                                    className="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-sm font-semibold text-gray-600 hover:border-[#059669] hover:text-[#059669] transition-colors"
+                                >
+                                    + ছবি, PDF বা অন্য ফাইল যোগ করুন
+                                </button>
+                            )}
+                            <p className="text-xs text-gray-500 mt-2">
+                                সর্বোচ্চ ৩টি ফাইল, প্রতিটি ৫ MB পর্যন্ত। ফাইলের নাম টিচার বা এডমিন দেখতে পাবে না, তবে ফাইলের ভেতরে আপনার নাম বা ছবি থাকলে সেটা দেখা যাবে।
+                            </p>
+                        </div>
+
                         {error && (
                             <div className="p-3 bg-red-50 text-red-700 border border-red-100 rounded-lg text-sm">{error}</div>
                         )}
@@ -179,7 +310,7 @@ export default function StudentFeedbackPage() {
                         </button>
                     </form>
                 )}
-            </div>
+            </div>}
         </div>
     );
 }

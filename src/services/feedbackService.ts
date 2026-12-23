@@ -2,6 +2,8 @@
 // feedbackService — anonymous course-wise student feedback
 // ============================================================
 
+import type { FeedbackAttachment } from "@/lib/feedbackFiles";
+
 export type FeedbackCategory = "CourseContent" | "Teacher" | "Facilities" | "Administration" | "Other";
 
 /** Shape returned to teacher/admin — never includes student identity. */
@@ -13,6 +15,24 @@ export interface Feedback {
     rating: number;
     isRead: boolean;
     createdAt: string;
+    attachments: FeedbackAttachment[];
+    replyText: string | null;
+    repliedAt: string | null;
+    repliedByName: string | null;
+}
+
+/** A student's own feedback, with the reply to it. */
+export interface MyFeedback {
+    id: string;
+    category: FeedbackCategory;
+    message: string;
+    rating: number;
+    createdAt: string;
+    formTitle: string | null;
+    attachments: FeedbackAttachment[];
+    replyText: string | null;
+    repliedAt: string | null;
+    isNewReply: boolean;
 }
 
 /** Shape returned to a super_admin session only. */
@@ -92,18 +112,60 @@ export const deleteFeedback = async (id: string): Promise<void> => {
     }
 };
 
+/** Teacher/admin: send or edit the reply the student will see. */
+export const saveFeedbackReply = async (
+    id: string,
+    reply: string
+): Promise<Pick<Feedback, "isRead" | "replyText" | "repliedAt" | "repliedByName">> => {
+    const res = await fetch(`/api/feedback/${encodeURIComponent(id)}/reply`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reply }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || "Failed to send the reply.");
+    return data;
+};
+
+export const deleteFeedbackReply = async (id: string): Promise<void> => {
+    const res = await fetch(`/api/feedback/${encodeURIComponent(id)}/reply`, { method: "DELETE" });
+    if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Failed to delete the reply.");
+    }
+};
+
+/** Student: their own feedback and the replies. */
+export const getMyFeedback = async (): Promise<MyFeedback[]> => {
+    const res = await fetch("/api/student/feedback", { cache: "no-store" });
+    if (!res.ok) throw new Error("ফিডব্যাক লোড করা যায়নি।");
+    return res.json();
+};
+
+export const markRepliesSeen = async (seenIds: string[]): Promise<void> => {
+    const res = await fetch("/api/student/feedback", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seenIds }),
+    });
+    if (res.ok) window.dispatchEvent(new Event("sidebar-counts-changed"));
+};
+
 /** Student: submit anonymous feedback from the student portal. */
 export const submitFeedback = async (
     category: FeedbackCategory,
     message: string,
     rating: number,
-    formId?: string
+    formId?: string,
+    files: File[] = []
 ): Promise<void> => {
-    const res = await fetch("/api/student/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category, message, rating, formId }),
-    });
+    const form = new FormData();
+    form.set("category", category);
+    form.set("message", message);
+    form.set("rating", String(rating));
+    if (formId) form.set("formId", formId);
+    files.forEach((f) => form.append("files", f));
+    const res = await fetch("/api/student/feedback", { method: "POST", body: form });
     if (!res.ok) {
         const data = await res.json().catch(() => null);
         throw new Error(data?.error || "Failed to submit feedback.");

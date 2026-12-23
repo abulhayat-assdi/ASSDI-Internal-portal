@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { anonymousAttachments } from "@/lib/feedbackFiles";
+import { removeFeedbackFiles } from "@/lib/feedbackStorage";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,7 +20,17 @@ const ANONYMIZED_SELECT = {
     rating: true,
     isRead: true,
     createdAt: true,
+    attachments: true,
+    replyText: true,
+    repliedAt: true,
+    repliedByName: true,
 } as const;
+
+/** Drops disk paths and the student's own file names from the attachments. */
+const forStaff = <T extends { attachments: unknown }>(item: T) => ({
+    ...item,
+    attachments: anonymousAttachments(item.attachments),
+});
 
 /** GET /api/feedback — teacher/admin: anonymized feedback for their course */
 export async function GET(req: NextRequest) {
@@ -51,7 +63,7 @@ export async function GET(req: NextRequest) {
         })
     );
 
-    return NextResponse.json(items);
+    return NextResponse.json(items.map(forStaff));
 }
 
 /** PATCH /api/feedback — mark a feedback item read/unread */
@@ -79,7 +91,7 @@ export async function PATCH(req: NextRequest) {
             })
         );
 
-        return NextResponse.json(item);
+        return NextResponse.json(forStaff(item));
     } catch (error) {
         console.error("[Feedback PATCH]", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
@@ -98,8 +110,9 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-    await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-        tx.feedback.delete({ where: { id, courseId } })
+    const deleted = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
+        tx.feedback.delete({ where: { id, courseId }, select: { attachments: true } })
     );
+    await removeFeedbackFiles(deleted.attachments);
     return NextResponse.json({ success: true });
 }

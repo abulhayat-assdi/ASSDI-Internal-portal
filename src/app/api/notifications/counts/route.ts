@@ -72,6 +72,13 @@ export async function GET(req: NextRequest) {
                 });
             }
 
+            // 4b. Feedback — student: replies not opened yet
+            if (role === "student") {
+                counts["/student-dashboard/feedback"] = await tx.feedback.count({
+                    where: { courseId, studentUid: user.id, replyText: { not: null }, replySeenAt: null },
+                });
+            }
+
             // 5. Leave status — leaves approved since the teacher last looked
             if (isTeacherOrAdmin(user)) {
                 counts["/dashboard/leave-status"] = await tx.studentLeaveRequest.count({

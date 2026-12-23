@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import Card, { CardBody } from "@/components/ui/Card";
+import AttachmentList from "@/components/feedback/AttachmentList";
+import ReplyBox from "@/components/feedback/ReplyBox";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import * as feedbackService from "@/services/feedbackService";
 import type { FeedbackCategory } from "@/services/feedbackService";
@@ -100,11 +102,15 @@ export default function FeedbackBoard({ formId, exportName = "Feedback" }: { for
                 Rating: fb.rating,
                 Status: fb.isRead ? "Read" : "Unread",
                 Message: fb.message,
+                Attachments: fb.attachments.length || "",
+                Reply: fb.replyText || "",
+                "Replied By": fb.replyText ? fb.repliedByName || "" : "",
+                "Replied At": fb.repliedAt ? formatDateTime(fb.repliedAt) : "",
             });
             const wb = XLSX.utils.book_new();
             const addSheet = (name: string, items: feedbackService.Feedback[]) => {
                 const ws = XLSX.utils.json_to_sheet(items.map(toRow));
-                ws["!cols"] = [{ wch: 24 }, { wch: 18 }, { wch: 16 }, { wch: 8 }, { wch: 10 }, { wch: 80 }];
+                ws["!cols"] = [{ wch: 24 }, { wch: 18 }, { wch: 16 }, { wch: 8 }, { wch: 10 }, { wch: 80 }, { wch: 12 }, { wch: 60 }, { wch: 20 }, { wch: 24 }];
                 XLSX.utils.book_append_sheet(wb, ws, name);
             };
             if (category === "all") {
@@ -197,7 +203,7 @@ export default function FeedbackBoard({ formId, exportName = "Feedback" }: { for
                                             </svg>
                                         </div>
 
-                                        <div className="flex-1">
+                                        <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-3 mb-4 flex-wrap">
                                                 {fb.batchName && (
                                                     <span className="px-3 py-1 bg-[#059669] text-white text-sm font-semibold rounded-full">
@@ -224,11 +230,28 @@ export default function FeedbackBoard({ formId, exportName = "Feedback" }: { for
                                                 >
                                                     {fb.isRead ? "Read" : "Unread"}
                                                 </span>
+                                                {fb.replyText && (
+                                                    <span className="px-3 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700">Replied</span>
+                                                )}
                                             </div>
 
                                             <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 mb-4">
                                                 <p className="text-[#1f2937] leading-relaxed italic">&quot;{fb.message}&quot;</p>
                                             </div>
+
+                                            {fb.attachments.length > 0 && (
+                                                <div className="mb-4">
+                                                    <AttachmentList feedbackId={fb.id} attachments={fb.attachments} />
+                                                </div>
+                                            )}
+
+                                            <ReplyBox
+                                                feedback={fb}
+                                                formatDate={formatDateTime}
+                                                onChange={(patch) =>
+                                                    setFeedbackList((prev) => prev.map((f) => (f.id === fb.id ? { ...f, ...patch } : f)))
+                                                }
+                                            />
 
                                             <div className="flex items-center gap-3">
                                                 <button
