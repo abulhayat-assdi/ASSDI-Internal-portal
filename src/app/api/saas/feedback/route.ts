@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isSuperAdmin } from "@/lib/auth";
+import { ownAttachments } from "@/lib/feedbackFiles";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -39,5 +40,5 @@ export async function GET(req: NextRequest) {
         })
     );
 
-    return NextResponse.json(items);
+    return NextResponse.json(items.map((i) => ({ ...i, attachments: ownAttachments(i.attachments) })));
 }

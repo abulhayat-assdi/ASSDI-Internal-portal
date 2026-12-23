@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
+import { removeFeedbackFiles } from "@/lib/feedbackStorage";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -101,8 +102,12 @@ export async function DELETE(req: NextRequest) {
     const id = new URL(req.url).searchParams.get("id");
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
-    await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-        tx.feedbackForm.delete({ where: { id, courseId } })
-    );
+    // Rows cascade with the form, files don't: collect them first.
+    const answers = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+        const rows = await tx.feedback.findMany({ where: { formId: id, courseId }, select: { attachments: true } });
+        await tx.feedbackForm.delete({ where: { id, courseId } });
+        return rows;
+    });
+    for (const a of answers) await removeFeedbackFiles(a.attachments);
     return NextResponse.json({ success: true });
 }

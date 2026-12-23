@@ -101,6 +101,8 @@ export async function authorizeFileRead(
 ): Promise<FileAccessDecision> {
     // Incubation evidence is served only through its attachment-aware API.
     if (normalizedPath.startsWith("incubation/") || normalizedPath.startsWith("uploads/incubation/")) return { allowed: false, status: 403 };
+    // Feedback files are served only through /api/feedback/[id]/attachments, which keeps the sender anonymous.
+    if (normalizedPath.startsWith("feedback/") || normalizedPath.startsWith("uploads/feedback/")) return { allowed: false, status: 403 };
     if (isPublicStoredPath(normalizedPath)) return { allowed: true, isPublic: true };
 
     if (!user) return { allowed: false, status: 401 };
@@ -143,6 +145,7 @@ export async function authorizeFileDelete(
     user: JWTPayload | null
 ): Promise<FileAccessDecision> {
     if (normalizedPath.startsWith("incubation/") || normalizedPath.startsWith("uploads/incubation/")) return { allowed: false, status: 403 };
+    if (normalizedPath.startsWith("feedback/") || normalizedPath.startsWith("uploads/feedback/")) return { allowed: false, status: 403 };
     if (!user) return { allowed: false, status: 401 };
 
     const role = (user.role || "").toLowerCase();

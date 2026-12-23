@@ -2,6 +2,7 @@ import "server-only";
 import { unlink } from "fs/promises";
 import type { Prisma } from "@prisma/client";
 import { normalizeStoredPath, resolveStoredFile } from "@/lib/fileAccess";
+import { feedbackFilePaths } from "@/lib/feedbackStorage";
 import { listDeploymentFolders, removeSiteFolder } from "@/lib/deploymentSite";
 
 /**
@@ -90,6 +91,9 @@ export async function purgeUserData(tx: Prisma.TransactionClient, userId: string
 export async function purgeCourseData(tx: Prisma.TransactionClient, courseId: string): Promise<PurgedFiles> {
     const siteFolders = await listDeploymentFolders(tx, { courseId });
     const filePaths = await purgeByStudents(tx, { courseId });
+    // Feedback rows cascade with the course; only their files need removing.
+    const feedback = await tx.feedback.findMany({ where: { courseId }, select: { attachments: true } });
+    filePaths.push(...feedback.flatMap((f) => feedbackFilePaths(f.attachments)));
     return { filePaths, siteFolders };
 }
 

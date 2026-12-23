@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { ArrowLeft, MessageSquare, Loader2 } from "lucide-react";
+import AttachmentList from "@/components/feedback/AttachmentList";
 import * as feedbackService from "@/services/feedbackService";
 import type { FeedbackCategory, FeedbackWithIdentity } from "@/services/feedbackService";
 
@@ -159,6 +160,19 @@ export default function SuperAdminFeedbackPage() {
                                 </span>
                             </div>
                             <p className="text-slate-800 text-sm leading-relaxed mb-3">&quot;{fb.message}&quot;</p>
+                            {fb.attachments.length > 0 && (
+                                <div className="mb-3">
+                                    <AttachmentList feedbackId={fb.id} attachments={fb.attachments} />
+                                </div>
+                            )}
+                            {fb.replyText && (
+                                <div className="mb-3 bg-emerald-50 border border-emerald-100 rounded-lg p-3">
+                                    <p className="text-xs font-semibold text-emerald-700 mb-1">
+                                        ↩ Reply{fb.repliedByName ? ` by ${fb.repliedByName}` : ""}
+                                    </p>
+                                    <p className="text-sm text-slate-800 whitespace-pre-wrap break-words">{fb.replyText}</p>
+                                </div>
+                            )}
                             <p className="text-xs text-slate-500 font-semibold">
                                 — {fb.studentName || "Unknown"} (Roll {fb.studentRoll || "—"})
                             </p>

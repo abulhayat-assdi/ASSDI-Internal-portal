@@ -1400,6 +1400,17 @@ model Feedback {
   readAt      DateTime?        @map("read_at")
   createdAt   DateTime         @default(now()) @map("created_at")
 
+  // Files the student attached: [{ id, name, storedPath, mimeType, size }].
+  // Served only through /api/feedback/attachments.
+  attachments Json @default("[]")
+
+  // One staff reply, editable. replySeenAt is cleared whenever the text changes.
+  replyText     String?   @map("reply_text")
+  repliedAt     DateTime? @map("replied_at")
+  repliedByUid  String?   @map("replied_by_uid")
+  repliedByName String?   @map("replied_by_name")
+  replySeenAt   DateTime? @map("reply_seen_at")
+
   course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
   batch  Batch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
   form   FeedbackForm? @relation(fields: [formId], references: [id], onDelete: Cascade)
@@ -1408,6 +1419,7 @@ model Feedback {
   @@index([courseId])
   @@index([isRead])
   @@index([category])
+  @@index([courseId, studentUid])
   @@index([batchId])
   @@index([createdAt])
   @@map("feedback")
