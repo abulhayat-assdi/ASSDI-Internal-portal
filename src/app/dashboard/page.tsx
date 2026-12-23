@@ -14,6 +14,7 @@ import {
     StudentNotice
 } from "@/services/dashboardService";
 import Button from "@/components/ui/Button";
+import ExpandableText from "@/components/ui/ExpandableText";
 import OnLeaveTodayCard from "@/components/leave/OnLeaveTodayCard";
 import UpcomingProgramsWidget from "@/components/noticeBoard/UpcomingProgramsWidget";
 import { ALL_BATCHES } from "@/lib/studentNoticeScope";
@@ -293,9 +294,9 @@ export default function DashboardPage() {
                         </p>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
                         {visibleStudentNotices.map((notice) => (
-                            <div key={notice.id} className={`bg-white rounded-xl p-5 shadow-sm border-l-4 ${
+                            <div key={notice.id} data-expandable-card className={`bg-white rounded-xl p-5 shadow-sm border-l-4 ${
                                 notice.priority === 'urgent' ? 'border-red-500' : 'border-[#1e3a5f]'
                             } hover:shadow-md transition-shadow`}>
                                 <div className="flex justify-between items-start mb-2">
@@ -317,7 +318,7 @@ export default function DashboardPage() {
                                     (notice.batchName || ALL_BATCHES) === ALL_BATCHES ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
                                 }`}>🎓 {batchLabel(notice.batchName)}</span>
                                 <h4 className="font-bold text-gray-900 mt-2">{notice.title}</h4>
-                                <p className="text-gray-600 text-sm mt-1 leading-relaxed whitespace-pre-line">{notice.description}</p>
+                                <ExpandableText text={notice.description} className="text-gray-600 text-sm mt-1 leading-relaxed" />
                                 <p className="text-xs text-gray-400 mt-3">By: {notice.createdByName} · {notice.date}</p>
                             </div>
                         ))}

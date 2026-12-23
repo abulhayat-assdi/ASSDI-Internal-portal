@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCourseName } from "@/contexts/BrandingContext";
 import { getAllStudentNotices, StudentNotice } from "@/services/dashboardService";
 import Link from "next/link";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { getStudentProfile, BatchStudent } from "@/services/studentService";
 import { currentlyDoingLabel } from "@/lib/currentlyDoing";
 import { getMyUpdateRequests } from "@/services/studentUpdateService";
@@ -195,7 +196,7 @@ export default function StudentDashboardOverview() {
                             </div>
                         ) : (
                             studentNotices.map(notice => (
-                                <div key={notice.id} className={`p-3 sm:p-4 rounded-xl border flex items-start gap-3 sm:gap-4 ${
+                                <div key={notice.id} data-expandable-card className={`p-3 sm:p-4 rounded-xl border flex items-start gap-3 sm:gap-4 ${
                                     notice.priority === 'urgent' ? 'bg-red-50 border-red-100' : 'bg-gray-50 border-gray-100'
                                 }`}>
                                     <div className={`p-2 rounded-lg text-center min-w-[52px] sm:min-w-[60px] shrink-0 ${
@@ -212,7 +213,7 @@ export default function StudentDashboardOverview() {
                                         {notice.batchName && notice.batchName !== 'all' && (
                                             <span className="ml-2 align-middle text-[10px] font-semibold bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded">{notice.batchName}</span>
                                         )}
-                                        <p className="text-gray-600 text-sm mt-1 break-words whitespace-pre-line">{notice.description}</p>
+                                        <ExpandableText text={notice.description} className="text-gray-600 text-sm mt-1" />
                                         <p className="text-xs text-gray-400 mt-1">By: {notice.createdByName}</p>
                                     </div>
                                 </div>
