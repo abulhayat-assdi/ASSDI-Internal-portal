@@ -5,7 +5,9 @@ declare global {
 }
 
 function createPrismaClient(): PrismaClient {
-  return new PrismaClient({
+  // The explicit type argument matters: without it TypeScript compares two full
+  // copies of every model's types, which pushes `next build` past its 2GB heap.
+  return new PrismaClient<Prisma.PrismaClientOptions>({
     log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
   });
 }

@@ -21,7 +21,7 @@ export function crmClient() {
     url.searchParams.set("connection_limit", "5");
     url.searchParams.set("connect_timeout", "5");
     url.searchParams.set("pool_timeout", "5");
-    globalCrm.crm = new PrismaClient({
+    globalCrm.crm = new PrismaClient<Prisma.PrismaClientOptions>({
       datasources: { db: { url: url.toString() } },
     });
   }
