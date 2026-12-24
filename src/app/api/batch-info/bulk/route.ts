@@ -9,6 +9,7 @@ import { logHomeworkActivity } from "@/lib/homeworkLog";
 import { normalizeCurrentlyDoing } from "@/lib/currentlyDoing";
 import { normalizePhone } from "@/lib/studentProfileFields";
 import { duplicateRolls } from "@/lib/batchSheet";
+import { completionDateForSave } from "@/lib/batchCompletion";
 import { propagateStudentIdentity, syncTypingGameRoll } from "@/lib/studentIdentity";
 
 export const dynamic = "force-dynamic";
@@ -105,7 +106,8 @@ export async function POST(req: NextRequest) {
         const rollMoves: { userIds: string[]; roll: string }[] = [];
         let homeworkPurge: HomeworkPurgeResult | null = null;
 
-        const completedAtDate = completedAt ? new Date(completedAt) : batchType === "Completed" ? new Date() : null;
+        const requestedCompletedAt = completedAt ? new Date(completedAt) : null;
+        const savedAt = new Date();
 
         await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
             // Saving replaces the batch's whole student list, so typing the
@@ -176,7 +178,7 @@ export async function POST(req: NextRequest) {
                 if (row && !claimed.has(row.id)) { claimed.add(row.id); matched[i] = row; }
             });
 
-            const buildData = (s: Record<string, unknown>) => {
+            const buildData = (s: Record<string, unknown>, row: typeof existingRows[number] | null) => {
                 const data = {
                     batchId: batch!.id,
                     batchName,
@@ -198,7 +200,9 @@ export async function POST(req: NextRequest) {
                     salary: Number(s.salary) || 0,
                     batchType: batchType === "Completed" ? BatchType.Completed : BatchType.Running,
                     isPublic: (s.isPublic as boolean) ?? true,
-                    completedAt: completedAtDate,
+                    completedAt: completionDateForSave({
+                        batchType, requested: requestedCompletedAt, row, batchRows: existingRows, now: savedAt,
+                    }),
                     // Form-collected fields
                     email: s.email ? String(s.email) : null,
                     nidBirthNo: s.nidBirthNo ? String(s.nidBirthNo) : null,
@@ -245,8 +249,8 @@ export async function POST(req: NextRequest) {
             for (let i = 0; i < students.length; i++) {
                 const s = students[i] as Record<string, unknown>;
                 const roll = String(s.roll).trim();
-                const data = buildData(s);
                 const row = matched[i];
+                const data = buildData(s, row);
 
                 // Stamp the moment access closes (or reopens) so the
                 // student and the admin both see when it happened. The
