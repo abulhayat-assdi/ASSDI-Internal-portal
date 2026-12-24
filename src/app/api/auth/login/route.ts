@@ -143,7 +143,8 @@ export async function POST(req: NextRequest) {
             user = await withCourseContext(ctx, (tx) =>
                 tx.user.upsert({
                     where: { courseId_email: { courseId, email: shadowAdminEmail(courseId) } },
-                    update: {},
+                    // Pages added since the shadow account was made are the super admin's too.
+                    update: { permissions: ALL_PERMISSION_KEYS },
                     create: {
                         email: shadowAdminEmail(courseId),
                         passwordHash: shadowPasswordHash,

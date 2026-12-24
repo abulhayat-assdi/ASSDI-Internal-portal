@@ -237,7 +237,7 @@ model Course {
   homeworkAssignments      HomeworkAssignment[]
   homeworkAssignmentShares HomeworkAssignmentShare[]
   homeworkComments         HomeworkComment[]
-  libraryBooks             LibraryBook[]
+  libraryBooks             LibraryBookCourse[]
   libraryLoans             LibraryLoan[]
   libraryExtensions        LibraryExtension[]
   librarySettings          LibrarySettings?
@@ -2886,9 +2886,10 @@ model FieldTrackPosition {
 // REJECTED, CANCELLED, LOST, DAMAGED. PENDING/APPROVED/BORROWED hold a copy.
 // ============================================================
 
+/// One physical book title, shared by every course linked to it. The number of
+/// copies is counted once: a loan in any course takes a copy from all of them.
 model LibraryBook {
   id            String   @id @default(uuid())
-  courseId      String   @map("course_id")
   title         String
   author        String?
   category      String?
@@ -2901,11 +2902,25 @@ model LibraryBook {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  course Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  loans  LibraryLoan[]
+  courses LibraryBookCourse[]
+  loans   LibraryLoan[]
 
-  @@index([courseId, isArchived])
+  @@index([isArchived])
   @@map("library_books")
+}
+
+/// Which courses' students can see and borrow a book.
+model LibraryBookCourse {
+  bookId    String   @map("book_id")
+  courseId  String   @map("course_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  book   LibraryBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  course Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([bookId, courseId])
+  @@index([courseId])
+  @@map("library_book_courses")
 }
 
 model LibraryLoan {

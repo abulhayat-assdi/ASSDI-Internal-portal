@@ -82,6 +82,7 @@ const teacherAdminNavSections: NavSection[] = [
             { href: "/dashboard/admin/cv-manager", label: "CV Manager", icon: "📄", permission: "admin_cv", feature: "cv_builder" },
             { href: "/dashboard/admin/student-updates", label: "Student Updates", icon: "🔔", permission: "admin_notices", feature: "student_updates" },
             { href: "/dashboard/admin/library", label: "Book Library", icon: "📚", permission: "admin_library", feature: "library" },
+            { href: "/dashboard/admin/library-central", label: "Central Library", icon: "🏛️", permission: "library_central" },
         ]
     },
     {

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { isOverdue, statusLabel, LOAN_STATUSES } from "@/lib/library/rules";
 import { BookCover, DueText, Modal, StatusBadge, formatDate, formatDateTime, inputClass } from "@/components/library/libraryUi";
 import BulkImport from "@/components/library/BulkImport";
+import CoursePicker from "@/components/library/CoursePicker";
 
 type Book = {
     id: string;
@@ -17,7 +18,19 @@ type Book = {
     total: number;
     out: number;
     available: number;
+    /** Copies held in the other courses that share this book. */
+    outElsewhere: number;
     timesBorrowed: number;
+    courseIds: string[];
+};
+
+type CourseInfo = {
+    id: string;
+    name: string;
+    active: boolean;
+    enabled: boolean;
+    emailEnabled: boolean;
+    maxLoanDays: number;
 };
 
 type Extension = {
@@ -55,6 +68,7 @@ type Loan = {
     closedAt: string | null;
     closedByName: string | null;
     book: { title: string; author: string | null; coverUrl?: string | null };
+    course: { id: string; name: string };
     extensions: Extension[];
 };
 
@@ -62,13 +76,24 @@ type PendingExtension = Extension & { loan: Loan & { book: { title: string } } }
 
 type Overview = {
     today: string;
-    enabled: boolean;
-    emailEnabled: boolean;
-    maxLoanDays: number;
     books: Book[];
     activeLoans: Loan[];
     pendingExtensions: PendingExtension[];
+    /** The page's own course, or every course on the central page. */
+    courses: CourseInfo[];
 };
+
+/**
+ * "course": one course's requests and returns; its books are read-only.
+ * "central": every course's, plus adding and editing the shared books.
+ */
+type Scope = "course" | "central";
+const ScopeContext = createContext<Scope>("course");
+const API_BASE: Record<Scope, string> = { course: "/api/admin/library", central: "/api/admin/library-central" };
+function useScope() {
+    const scope = useContext(ScopeContext);
+    return { central: scope === "central", base: API_BASE[scope] };
+}
 
 type Tab = "requests" | "out" | "books" | "history" | "settings";
 
@@ -96,7 +121,10 @@ async function api(url: string, method: string, body?: unknown) {
     return data;
 }
 
-export default function AdminLibraryPage() {
+export default function LibraryAdmin({ scope }: { scope: Scope }) {
+    const central = scope === "central";
+    const base = API_BASE[scope];
+    const [courseId, setCourseId] = useState("");
     const [data, setData] = useState<Overview | null>(null);
     const [loadError, setLoadError] = useState("");
     const [tab, setTab] = useState<Tab>("requests");
@@ -105,12 +133,12 @@ export default function AdminLibraryPage() {
 
     const load = useCallback(async () => {
         try {
-            setData(await api("/api/admin/library", "GET"));
+            setData(await api(base, "GET"));
             setLoadError("");
         } catch (e) {
             setLoadError(e instanceof Error ? e.message : "লোড করা যায়নি।");
         }
-    }, []);
+    }, [base]);
 
     useEffect(() => {
         void load();
@@ -121,8 +149,11 @@ export default function AdminLibraryPage() {
         window.setTimeout(() => setFlash(null), 6000);
     };
 
-    const pendingLoans = useMemo(() => data?.activeLoans.filter((l) => l.status === "PENDING") ?? [], [data]);
-    const outLoans = useMemo(() => data?.activeLoans.filter((l) => l.status !== "PENDING") ?? [], [data]);
+    // The central page can be narrowed to one course; that filters loans, never the copy counts.
+    const loans = useMemo(() => data?.activeLoans.filter((l) => !courseId || l.course.id === courseId) ?? [], [data, courseId]);
+    const extensions = useMemo(() => data?.pendingExtensions.filter((e) => !courseId || e.loan.course.id === courseId) ?? [], [data, courseId]);
+    const pendingLoans = useMemo(() => loans.filter((l) => l.status === "PENDING"), [loans]);
+    const outLoans = useMemo(() => loans.filter((l) => l.status !== "PENDING"), [loans]);
     const overdueCount = useMemo(() => (data ? outLoans.filter((l) => isOverdue(l, data.today)).length : 0), [data, outLoans]);
 
     if (loadError && !data) {
@@ -136,7 +167,7 @@ export default function AdminLibraryPage() {
         );
     }
 
-    const activeBooks = data.books.filter((b) => !b.isArchived);
+    const activeBooks = data.books.filter((b) => !b.isArchived && (!courseId || b.courseIds.includes(courseId)));
     const stats = [
         { label: "বইয়ের টাইটেল", value: activeBooks.length },
         { label: "মোট কপি", value: activeBooks.reduce((s, b) => s + b.total, 0) },
@@ -146,7 +177,7 @@ export default function AdminLibraryPage() {
     ];
 
     const tabs: { key: Tab; label: string; badge?: number }[] = [
-        { key: "requests", label: "রিকোয়েস্ট", badge: pendingLoans.length + data.pendingExtensions.length },
+        { key: "requests", label: "রিকোয়েস্ট", badge: pendingLoans.length + extensions.length },
         { key: "out", label: "বাইরে আছে", badge: outLoans.length },
         { key: "books", label: "বই" },
         { key: "history", label: "ইতিহাস" },
@@ -154,14 +185,32 @@ export default function AdminLibraryPage() {
     ];
 
     return (
+        <ScopeContext.Provider value={scope}>
         <div className="max-w-7xl mx-auto space-y-5">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6">
-                <h1 className="text-2xl font-bold text-slate-800">📚 Book Library</h1>
-                <p className="text-slate-500 text-sm mt-1">বই যোগ করুন, রিকোয়েস্ট অ্যাপ্রুভ করুন, কোন বই কার কাছে আছে দেখুন আর ফেরত এলে টিক দিন।</p>
-                {!data.enabled && (
+                <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+                    <div className="flex-1">
+                        <h1 className="text-2xl font-bold text-slate-800">📚 {central ? "Central Library" : "Book Library"}</h1>
+                        <p className="text-slate-500 text-sm mt-1">
+                            {central
+                                ? "সব কোর্সের বই এক জায়গা থেকে যোগ ও এডিট করুন। কপির হিসাব একটাই: এক কোর্সে কেউ বই নিলে সব কোর্সে কমে।"
+                                : "রিকোয়েস্ট অ্যাপ্রুভ করুন, কোন বই কার কাছে আছে দেখুন আর ফেরত এলে টিক দিন।"}
+                        </p>
+                    </div>
+                    {central && (
+                        <select value={courseId} onChange={(e) => setCourseId(e.target.value)} aria-label="কোর্স" className={`${inputClass} sm:w-64 shrink-0`}>
+                            <option value="">সব কোর্স</option>
+                            {data.courses.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                    {c.name}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                </div>
+                {!central && !data.courses[0]?.enabled && (
                     <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-800">
-                        স্টুডেন্টদের জন্য লাইব্রেরি এখনো চালু হয়নি। বই যোগ করে রাখতে পারেন। চালু করতে Super Admin → কোর্সের Features থেকে
-                        &quot;Book Library&quot; অন করুন।
+                        স্টুডেন্টদের জন্য লাইব্রেরি এখনো চালু হয়নি। চালু করতে Super Admin → কোর্সের Features থেকে &quot;Book Library&quot; অন করুন।
                     </div>
                 )}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 mt-4">
@@ -205,7 +254,7 @@ export default function AdminLibraryPage() {
 
             {tab === "requests" && (
                 <RequestsTab
-                    data={data}
+                    extensions={extensions}
                     pendingLoans={pendingLoans}
                     onAction={(kind, loan) => setAction({ kind, loan })}
                     onChanged={async (msg) => {
@@ -219,6 +268,8 @@ export default function AdminLibraryPage() {
             {tab === "books" && (
                 <BooksTab
                     books={data.books}
+                    courses={data.courses}
+                    courseId={courseId}
                     onChanged={async (msg) => {
                         showFlash("ok", msg);
                         await load();
@@ -226,16 +277,24 @@ export default function AdminLibraryPage() {
                     onError={(msg) => showFlash("error", msg)}
                 />
             )}
-            {tab === "history" && <HistoryTab />}
+            {tab === "history" && <HistoryTab courseId={courseId} />}
             {tab === "settings" && (
-                <SettingsTab
-                    data={data}
-                    onSaved={async () => {
-                        showFlash("ok", "সেটিংস সেভ হয়েছে।");
-                        await load();
-                    }}
-                    onError={(msg) => showFlash("error", msg)}
-                />
+                <div className="grid gap-4 xl:grid-cols-2 items-start">
+                    {data.courses
+                        .filter((c) => (courseId ? c.id === courseId : c.active || !central))
+                        .map((c) => (
+                            <SettingsTab
+                                key={c.id}
+                                course={c}
+                                missing={central ? data.books.filter((b) => !b.isArchived && !b.courseIds.includes(c.id)).length : 0}
+                                onSaved={async (msg) => {
+                                    showFlash("ok", msg);
+                                    await load();
+                                }}
+                                onError={(msg) => showFlash("error", msg)}
+                            />
+                        ))}
+                </div>
             )}
 
             {action && (
@@ -252,16 +311,28 @@ export default function AdminLibraryPage() {
                 />
             )}
         </div>
+        </ScopeContext.Provider>
     );
 }
 
 // ------------------------------------------------------------------ pieces
 
+function CourseTag({ name }: { name: string }) {
+    return <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-medium">{name}</span>;
+}
+
 function StudentLine({ loan }: { loan: Loan }) {
+    const { central } = useScope();
     return (
         <div className="text-sm text-slate-700">
             <strong>রোল {loan.studentRoll}</strong> · {loan.studentName}
             {loan.studentBatchName && <span className="text-slate-500"> · {loan.studentBatchName}</span>}
+            {central && (
+                <>
+                    {" "}
+                    <CourseTag name={loan.course.name} />
+                </>
+            )}
         </div>
     );
 }
@@ -285,13 +356,13 @@ function EmptyCard({ text }: { text: string }) {
 }
 
 function RequestsTab({
-    data,
+    extensions,
     pendingLoans,
     onAction,
     onChanged,
     onError,
 }: {
-    data: Overview;
+    extensions: PendingExtension[];
     pendingLoans: Loan[];
     onAction: (kind: ActionKind, loan: Loan) => void;
     onChanged: (msg: string) => void;
@@ -299,11 +370,12 @@ function RequestsTab({
 }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [notes, setNotes] = useState<Record<string, string>>({});
+    const { base } = useScope();
 
     const decideExtension = async (ext: PendingExtension, approve: boolean) => {
         setBusy(ext.id);
         try {
-            await api("/api/admin/library/loans", "PATCH", { action: "extension", extensionId: ext.id, approve, note: notes[ext.id] || "" });
+            await api(`${base}/loans`, "PATCH", { action: "extension", extensionId: ext.id, approve, note: notes[ext.id] || "" });
             onChanged(approve ? "মেয়াদ বাড়ানো হয়েছে।" : "মেয়াদ বাড়ানোর আবেদন রিজেক্ট করা হয়েছে।");
         } catch (e) {
             onError(e instanceof Error ? e.message : "করা যায়নি।");
@@ -312,7 +384,7 @@ function RequestsTab({
         }
     };
 
-    if (pendingLoans.length === 0 && data.pendingExtensions.length === 0) {
+    if (pendingLoans.length === 0 && extensions.length === 0) {
         return <EmptyCard text="এখন কোনো অপেক্ষমাণ রিকোয়েস্ট নেই। 🎉" />;
     }
 
@@ -346,11 +418,11 @@ function RequestsTab({
                 </section>
             )}
 
-            {data.pendingExtensions.length > 0 && (
+            {extensions.length > 0 && (
                 <section className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6">
-                    <h2 className="font-semibold text-slate-800 mb-3">মেয়াদ বাড়ানোর আবেদন ({data.pendingExtensions.length})</h2>
+                    <h2 className="font-semibold text-slate-800 mb-3">মেয়াদ বাড়ানোর আবেদন ({extensions.length})</h2>
                     <div className="divide-y divide-slate-100">
-                        {data.pendingExtensions.map((ext) => (
+                        {extensions.map((ext) => (
                             <div key={ext.id} className="py-3 flex flex-col lg:flex-row lg:items-center gap-3">
                                 <div className="flex-1 min-w-0">
                                     <div className="font-medium text-slate-800">{ext.loan.book.title}</div>
@@ -477,6 +549,7 @@ function ActionDialog({
     onDone: (msg: string) => void;
 }) {
     const text = ACTION_TEXT[kind];
+    const { base } = useScope();
     const [note, setNote] = useState("");
     const [dueDate, setDueDate] = useState(loan.dueDate < today ? today : loan.dueDate);
     const [busy, setBusy] = useState(false);
@@ -489,9 +562,9 @@ function ActionDialog({
         setError("");
         try {
             if (kind === "set_due") {
-                await api("/api/admin/library/loans", "PATCH", { action: "set_due", loanId: loan.id, dueDate });
+                await api(`${base}/loans`, "PATCH", { action: "set_due", loanId: loan.id, dueDate });
             } else {
-                await api("/api/admin/library/loans", "PATCH", {
+                await api(`${base}/loans`, "PATCH", {
                     action: kind,
                     loanId: loan.id,
                     note,
@@ -567,10 +640,25 @@ async function shrinkImage(file: File): Promise<Blob> {
     }
 }
 
-type BookForm = { id?: string; title: string; author: string; category: string; description: string; coverUrl: string; totalCopies: string };
-const EMPTY_FORM: BookForm = { title: "", author: "", category: "", description: "", coverUrl: "", totalCopies: "1" };
+type BookForm = { id?: string; title: string; author: string; category: string; description: string; coverUrl: string; totalCopies: string; courseIds: string[] };
+const EMPTY_FORM: BookForm = { title: "", author: "", category: "", description: "", coverUrl: "", totalCopies: "1", courseIds: [] };
 
-function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (msg: string) => void; onError: (msg: string) => void }) {
+function BooksTab({
+    books,
+    courses,
+    courseId,
+    onChanged,
+    onError,
+}: {
+    books: Book[];
+    courses: CourseInfo[];
+    courseId: string;
+    onChanged: (msg: string) => void;
+    onError: (msg: string) => void;
+}) {
+    const { central, base } = useScope();
+    // A new book goes to every course whose library is on, unless unticked.
+    const defaultCourseIds = useMemo(() => courses.filter((c) => c.active && c.enabled).map((c) => c.id), [courses]);
     const [form, setForm] = useState<BookForm | null>(null);
     const [showArchived, setShowArchived] = useState(false);
     const [q, setQ] = useState("");
@@ -579,6 +667,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
     const categories = useMemo(() => [...new Set(books.map((b) => b.category).filter(Boolean) as string[])].sort(), [books]);
     const rows = books.filter((b) => {
         if (b.isArchived !== showArchived) return false;
+        if (courseId && !b.courseIds.includes(courseId)) return false;
         const s = q.trim().toLowerCase();
         return !s || [b.title, b.author, b.category].some((v) => v?.toLowerCase().includes(s));
     });
@@ -586,7 +675,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
     const patch = async (book: Book, body: Record<string, unknown>, msg: string) => {
         setBusy(book.id);
         try {
-            await api("/api/admin/library/books", "PATCH", { id: book.id, ...body });
+            await api(`${base}/books`, "PATCH", { id: book.id, ...body });
             onChanged(msg);
         } catch (e) {
             onError(e instanceof Error ? e.message : "করা যায়নি।");
@@ -599,7 +688,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
         if (!window.confirm(`"${book.title}" ডিলিট করবেন?`)) return;
         setBusy(book.id);
         try {
-            await api(`/api/admin/library/books?id=${encodeURIComponent(book.id)}`, "DELETE");
+            await api(`${base}/books?id=${encodeURIComponent(book.id)}`, "DELETE");
             onChanged("বই ডিলিট করা হয়েছে।");
         } catch (e) {
             onError(e instanceof Error ? e.message : "করা যায়নি।");
@@ -610,20 +699,28 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
 
     return (
         <section className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6">
-            <BulkImport books={books} onDone={onChanged} onError={onError} />
+            {central ? (
+                <BulkImport books={books} courses={courses} defaultCourseIds={defaultCourseIds} onDone={onChanged} onError={onError} />
+            ) : (
+                <div className="mb-4 p-3 rounded-xl bg-sky-50 border border-sky-100 text-sm text-sky-900">
+                    বই যোগ, এডিট ও কপির সংখ্যা এখন <strong>Central Library</strong> থেকে ঠিক হয়। কপিগুলো অন্য কোর্সের সাথে ভাগ করা হতে পারে।
+                </div>
+            )}
             <div className="flex flex-col sm:flex-row gap-2 mb-4">
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="বই খুঁজুন…" className={`${inputClass} sm:flex-1`} />
                 <label className="flex items-center gap-2 text-sm text-slate-600 px-1 whitespace-nowrap">
                     <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
                     Archive করা বই
                 </label>
-                <button type="button" onClick={() => setForm({ ...EMPTY_FORM })} className="px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium whitespace-nowrap">
-                    + নতুন বই
-                </button>
+                {central && (
+                    <button type="button" onClick={() => setForm({ ...EMPTY_FORM, courseIds: defaultCourseIds })} className="px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium whitespace-nowrap">
+                        + নতুন বই
+                    </button>
+                )}
             </div>
 
             {rows.length === 0 ? (
-                <p className="text-center text-sm text-slate-500 py-10">{showArchived ? "কোনো archive করা বই নেই।" : "এখনো কোনো বই নেই। \"+ নতুন বই\" চেপে যোগ করুন।"}</p>
+                <p className="text-center text-sm text-slate-500 py-10">{showArchived ? "কোনো archive করা বই নেই।" : central ? "এখনো কোনো বই নেই। \"+ নতুন বই\" চেপে যোগ করুন।" : "এই কোর্সে এখনো কোনো বই নেই।"}</p>
             ) : (
                 <div className="divide-y divide-slate-100">
                     {rows.map((b) => (
@@ -641,10 +738,18 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
                                         <span className={b.available ? "text-emerald-700" : "text-red-600"}>
                                             অ্যাভেলেবল <strong>{b.available}</strong>
                                         </span>
+                                        {!central && b.outElsewhere > 0 && <span className="text-indigo-700">অন্য কোর্সে <strong>{b.outElsewhere}</strong></span>}
                                         <span className="text-slate-500">মোট {b.timesBorrowed} বার নেওয়া হয়েছে</span>
                                     </div>
+                                    {central && (
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                            {courses.filter((c) => b.courseIds.includes(c.id)).map((c) => <CourseTag key={c.id} name={c.name} />)}
+                                            {b.courseIds.length === 0 && <span className="text-xs text-amber-700">কোনো কোর্সে দেখাচ্ছে না</span>}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
+                            {central && (
                             <div className="flex flex-wrap gap-2 sm:justify-end">
                                 <Btn
                                     onClick={() =>
@@ -656,6 +761,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
                                             description: b.description ?? "",
                                             coverUrl: b.coverUrl ?? "",
                                             totalCopies: String(b.totalCopies),
+                                            courseIds: b.courseIds,
                                         })
                                     }
                                 >
@@ -676,6 +782,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
                                     </Btn>
                                 )}
                             </div>
+                            )}
                         </div>
                     ))}
                 </div>
@@ -685,6 +792,7 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
                 <BookFormDialog
                     initial={form}
                     categories={categories}
+                    courses={courses}
                     onClose={() => setForm(null)}
                     onSaved={(msg) => {
                         setForm(null);
@@ -699,21 +807,24 @@ function BooksTab({ books, onChanged, onError }: { books: Book[]; onChanged: (ms
 function BookFormDialog({
     initial,
     categories,
+    courses,
     onClose,
     onSaved,
 }: {
     initial: BookForm;
     categories: string[];
+    courses: CourseInfo[];
     onClose: () => void;
     onSaved: (msg: string) => void;
 }) {
+    const { base } = useScope();
     const [form, setForm] = useState<BookForm>(initial);
     const [busy, setBusy] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState("");
     const cameraRef = useRef<HTMLInputElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
-    const set = (k: keyof BookForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+    const set = (k: Exclude<keyof BookForm, "courseIds">) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
     const upload = async (file: File | undefined) => {
         if (!file) return;
@@ -723,7 +834,7 @@ function BookFormDialog({
             const blob = await shrinkImage(file);
             const fd = new FormData();
             fd.append("file", new File([blob], "cover.jpg", { type: "image/jpeg" }));
-            const res = await fetch("/api/admin/library/cover", { method: "POST", body: fd });
+            const res = await fetch(`${base}/cover`, { method: "POST", body: fd });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(body.error || "ছবি আপলোড করা যায়নি।");
             setForm((f) => ({ ...f, coverUrl: body.url }));
@@ -745,13 +856,14 @@ function BookFormDialog({
             description: form.description,
             coverUrl: form.coverUrl || null,
             totalCopies: Number(form.totalCopies),
+            courseIds: form.courseIds,
         };
         try {
             if (form.id) {
-                await api("/api/admin/library/books", "PATCH", { id: form.id, ...payload });
+                await api(`${base}/books`, "PATCH", { id: form.id, ...payload });
                 onSaved("বইয়ের তথ্য আপডেট হয়েছে।");
             } else {
-                await api("/api/admin/library/books", "POST", payload);
+                await api(`${base}/books`, "POST", payload);
                 onSaved("নতুন বই যোগ হয়েছে।");
             }
         } catch (err) {
@@ -806,9 +918,10 @@ function BookFormDialog({
                             </label>
                         </div>
                         <label className="block">
-                            <span className="block text-sm font-medium text-slate-700 mb-1">কত কপি আছে *</span>
+                            <span className="block text-sm font-medium text-slate-700 mb-1">মোট কত কপি আছে (সব কোর্স মিলে) *</span>
                             <input type="number" min={0} max={1000} step={1} value={form.totalCopies} onChange={set("totalCopies")} className={`${inputClass} sm:w-40`} required />
                         </label>
+                        <CoursePicker courses={courses} value={form.courseIds} onChange={(courseIds) => setForm((f) => ({ ...f, courseIds }))} />
                         <label className="block">
                             <span className="block text-sm font-medium text-slate-700 mb-1">বিবরণ</span>
                             <textarea value={form.description} onChange={set("description")} rows={3} maxLength={2000} className={inputClass} />
@@ -833,10 +946,11 @@ function BookFormDialog({
 type HistoryData = {
     today: string;
     loans: Loan[];
-    students: { studentUid: string; roll: string; name: string; batchName: string; count: number }[];
+    students: { studentUid: string; courseName: string; roll: string; name: string; batchName: string; count: number }[];
 };
 
-function HistoryTab() {
+function HistoryTab({ courseId }: { courseId: string }) {
+    const { central, base } = useScope();
     const [status, setStatus] = useState("ALL");
     const [q, setQ] = useState("");
     const [query, setQuery] = useState("");
@@ -851,14 +965,14 @@ function HistoryTab() {
 
     useEffect(() => {
         let alive = true;
-        const params = new URLSearchParams({ status, q: query });
-        api(`/api/admin/library/loans?${params}`, "GET")
+        const params = new URLSearchParams({ status, q: query, courseId });
+        api(`${base}/loans?${params}`, "GET")
             .then((d) => alive && (setData(d), setError("")))
             .catch((e) => alive && setError(e instanceof Error ? e.message : "লোড করা যায়নি।"));
         return () => {
             alive = false;
         };
-    }, [status, query]);
+    }, [status, query, base, courseId]);
 
     const exportXlsx = async () => {
         if (!data) return;
@@ -869,6 +983,7 @@ function HistoryTab() {
             Roll: l.studentRoll,
             Name: l.studentName,
             Batch: l.studentBatchName,
+            ...(central ? { Course: l.course.name } : {}),
             Status: l.status,
             From: l.startDate,
             Due: l.dueDate,
@@ -881,7 +996,7 @@ function HistoryTab() {
             Extensions: l.extensions.filter((e) => e.status === "APPROVED").length,
             Note: l.reviewNote ?? "",
         }));
-        const students = data.students.map((s) => ({ Roll: s.roll, Name: s.name, Batch: s.batchName, "Books taken": s.count }));
+        const students = data.students.map((s) => ({ Roll: s.roll, Name: s.name, Batch: s.batchName, ...(central ? { Course: s.courseName } : {}), "Books taken": s.count }));
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Records");
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(students), "Students");
@@ -931,6 +1046,7 @@ function HistoryTab() {
                                     <th className="py-2 pr-3">রোল</th>
                                     <th className="py-2 pr-3">নাম</th>
                                     <th className="py-2 pr-3">ব্যাচ</th>
+                                    {central && <th className="py-2 pr-3">কোর্স</th>}
                                     <th className="py-2 text-right">মোট বই নিয়েছে</th>
                                 </tr>
                             </thead>
@@ -940,6 +1056,7 @@ function HistoryTab() {
                                         <td className="py-2 pr-3 font-medium">{s.roll}</td>
                                         <td className="py-2 pr-3">{s.name}</td>
                                         <td className="py-2 pr-3 text-slate-500">{s.batchName}</td>
+                                        {central && <td className="py-2 pr-3 text-slate-500">{s.courseName}</td>}
                                         <td className="py-2 text-right font-semibold">{s.count}</td>
                                     </tr>
                                 ))}
@@ -959,6 +1076,7 @@ function HistoryTab() {
                                 <span className="text-sm text-slate-600">
                                     রোল {l.studentRoll} · {l.studentName}
                                 </span>
+                                {central && <CourseTag name={l.course.name} />}
                                 <span className="text-xs text-slate-500 ml-auto">
                                     {formatDate(l.startDate)} → {formatDate(l.dueDate)}
                                 </span>
@@ -988,23 +1106,57 @@ function HistoryTab() {
 
 // ------------------------------------------------------------------ settings
 
-function SettingsTab({ data, onSaved, onError }: { data: Overview; onSaved: () => void; onError: (msg: string) => void }) {
-    const [days, setDays] = useState(String(data.maxLoanDays));
+function SettingsTab({
+    course,
+    missing,
+    onSaved,
+    onError,
+}: {
+    course: CourseInfo;
+    /** Central page: books on the shelf this course does not have yet. */
+    missing: number;
+    onSaved: (msg: string) => void;
+    onError: (msg: string) => void;
+}) {
+    const { central, base } = useScope();
+    const [days, setDays] = useState(String(course.maxLoanDays));
     const [busy, setBusy] = useState(false);
     const save = async (e: React.FormEvent) => {
         e.preventDefault();
         setBusy(true);
         try {
-            await api("/api/admin/library", "PUT", { maxLoanDays: Number(days) });
-            onSaved();
+            await api(base, "PUT", { maxLoanDays: Number(days), courseId: course.id });
+            onSaved("সেটিংস সেভ হয়েছে।");
         } catch (err) {
             onError(err instanceof Error ? err.message : "সেভ করা যায়নি।");
         } finally {
             setBusy(false);
         }
     };
+    const addAll = async () => {
+        if (!window.confirm(`বাকি ${missing}টি বই "${course.name}" কোর্সেও দেখাবেন?`)) return;
+        setBusy(true);
+        try {
+            const { added } = await api(`${base}/courses`, "POST", { courseId: course.id });
+            onSaved(`${added}টি বই "${course.name}" কোর্সে যোগ হয়েছে।`);
+        } catch (err) {
+            onError(err instanceof Error ? err.message : "করা যায়নি।");
+        } finally {
+            setBusy(false);
+        }
+    };
     return (
         <section className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 sm:p-6 space-y-5 max-w-2xl">
+            {central && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-semibold text-slate-800 mr-auto">{course.name}</h2>
+                    {missing > 0 ? (
+                        <Btn disabled={busy} onClick={addAll}>বাকি {missing}টি বই এই কোর্সে দিন</Btn>
+                    ) : (
+                        <span className="text-xs text-emerald-700">সব বই এই কোর্সে আছে</span>
+                    )}
+                </div>
+            )}
             <form onSubmit={save} className="space-y-3">
                 <label className="block">
                     <span className="block text-sm font-medium text-slate-700 mb-1">একজন স্টুডেন্ট সর্বোচ্চ কত দিনের জন্য বই নিতে পারবে</span>
@@ -1020,11 +1172,11 @@ function SettingsTab({ data, onSaved, onError }: { data: Overview; onSaved: () =
             </form>
             <div className="text-sm text-slate-600 space-y-2 border-t border-slate-100 pt-4">
                 <div>
-                    স্টুডেন্টদের জন্য লাইব্রেরি: <strong className={data.enabled ? "text-emerald-700" : "text-amber-700"}>{data.enabled ? "চালু" : "বন্ধ"}</strong>
+                    স্টুডেন্টদের জন্য লাইব্রেরি: <strong className={course.enabled ? "text-emerald-700" : "text-amber-700"}>{course.enabled ? "চালু" : "বন্ধ"}</strong>
                     <span className="text-slate-500"> (Super Admin → কোর্সের Features → &quot;Book Library&quot;)</span>
                 </div>
                 <div>
-                    ইমেইল নোটিফিকেশন: <strong className={data.emailEnabled ? "text-emerald-700" : "text-slate-500"}>{data.emailEnabled ? "চালু" : "বন্ধ"}</strong>
+                    ইমেইল নোটিফিকেশন: <strong className={course.emailEnabled ? "text-emerald-700" : "text-slate-500"}>{course.emailEnabled ? "চালু" : "বন্ধ"}</strong>
                     <span className="text-slate-500">
                         {" "}
                         (অ্যাপ্রুভ/রিজেক্ট, ফেরতের আগের দিনের রিমাইন্ডার আর ওভারডিউ অ্যালার্ট ইমেইলে যাবে কিনা, কোর্সের &quot;Email Notifications&quot; ফিচার দিয়ে নিয়ন্ত্রিত)

@@ -7,7 +7,8 @@ import { randomUUID } from "crypto";
 import path from "path";
 import { getStorageBase } from "@/lib/fileAccess";
 import { verifyFileSignature } from "@/lib/uploadGuard";
-import { librarySessionStaff, unauthorized } from "@/lib/library/http";
+import { librarySessionCentral, unauthorized } from "@/lib/library/http";
+import { COVER_DIR } from "@/lib/library/server";
 
 const IMAGE_TYPES: Record<string, string> = {
     "image/jpeg": ".jpg",
@@ -17,13 +18,13 @@ const IMAGE_TYPES: Record<string, string> = {
 const MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * POST /api/admin/library/cover (multipart, field "file") — a book's cover photo.
- * Images only, stored per course under library-covers/<courseId>/ and served
+ * POST /api/admin/library-central/cover (multipart, field "file") — a book's cover photo.
+ * Images only, stored under library-covers/central/ and served
  * through /api/uploads like every other file (signed-in users only).
  * The page shrinks phone photos before sending, so they are usually small.
  */
 export async function POST(req: Request) {
-    const session = await librarySessionStaff();
+    const session = await librarySessionCentral();
     if (!session) return unauthorized();
 
     try {
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: signatureError }, { status: 400 });
         }
 
-        const subDir = `library-covers/${session.courseId}`;
+        const subDir = `${COVER_DIR}/central`;
         const base = getStorageBase();
         const dir = path.resolve(base, subDir);
         if (!dir.startsWith(base + path.sep)) {
