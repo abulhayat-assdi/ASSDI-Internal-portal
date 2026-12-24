@@ -1115,87 +1115,6 @@ export default function AllBatchInfoPage() {
                 </div>
             )}
 
-            {/* Batch-wise Breakdown Section (only for All Batches) */}
-            {!loading && !studentsFailed && !isBatchFiltered && (
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden transform transition-all duration-300">
-                    <div className="px-6 py-5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
-                        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                            <UserGroupIcon className="w-5 h-5 text-gray-500" />
-                            Batch-wise Breakdown ({allStudents.length} Students Total)
-                        </h2>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                            <thead>
-                                <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Batch No.</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Batch Status</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_START_DATE_LABEL}</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_END_DATE_LABEL}</th>
-                                    {isAdmin && <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Dates</th>}
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Total Students</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Completed</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Incomplete</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Expelled</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Job</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Business</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Unemployed</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Other</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {batchWiseData.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={isAdmin ? 14 : 13} className="px-6 py-8 text-center text-gray-500 italic">
-                                            No batch data has been added yet. Add a batch to see breakdown.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    batchWiseData.map((batch, idx) => (
-                                        <tr
-                                            key={batch.name}
-                                            className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
-                                        >
-                                            <td className="px-3 py-3 whitespace-nowrap border-b border-gray-200 border-r">
-                                                <div className="font-semibold text-gray-900">{batch.name}</div>
-                                            </td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
-                                                {batch.status ? (
-                                                    <span className={`px-2 py-1 rounded text-xs font-semibold ${batch.status === "Running" ? "bg-blue-50 text-blue-700" : "bg-emerald-50 text-emerald-700"}`}>{batch.status}</span>
-                                                ) : "—"}
-                                            </td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.startDate} /></td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.endDate} /></td>
-                                            {isAdmin && (
-                                                <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
-                                                    <button type="button" disabled={!batchDates?.has(batch.name)}
-                                                        onClick={() => setDateEditorBatch(batchDates?.get(batch.name) ?? null)}
-                                                        aria-label={`Edit dates for ${batch.name}`}
-                                                        className="rounded-lg border border-emerald-600/30 px-3 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-50">
-                                                        {batch.startDate || batch.endDate ? "Edit" : "Set dates"}
-                                                    </button>
-                                                </td>
-                                            )}
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.unemployed}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.other}</td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
-
             {/* Overview Stats Grid */}
             {loading ? (
                 <div className="flex items-center justify-center p-12">
@@ -1325,6 +1244,87 @@ export default function AllBatchInfoPage() {
                             </div>
                         </div>
                     )}
+                </div>
+            )}
+
+            {/* Batch-wise Breakdown Section (only for All Batches) */}
+            {!loading && !studentsFailed && !isBatchFiltered && (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden transform transition-all duration-300">
+                    <div className="px-6 py-5 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+                        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                            <UserGroupIcon className="w-5 h-5 text-gray-500" />
+                            Batch-wise Breakdown ({allStudents.length} Students Total)
+                        </h2>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
+                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Batch No.</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Batch Status</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_START_DATE_LABEL}</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_END_DATE_LABEL}</th>
+                                    {isAdmin && <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Dates</th>}
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Total Students</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Completed</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Incomplete</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Expelled</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Job</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Business</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Unemployed</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Other</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {batchWiseData.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={isAdmin ? 14 : 13} className="px-6 py-8 text-center text-gray-500 italic">
+                                            No batch data has been added yet. Add a batch to see breakdown.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    batchWiseData.map((batch, idx) => (
+                                        <tr
+                                            key={batch.name}
+                                            className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
+                                        >
+                                            <td className="px-3 py-3 whitespace-nowrap border-b border-gray-200 border-r">
+                                                <div className="font-semibold text-gray-900">{batch.name}</div>
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                                {batch.status ? (
+                                                    <span className={`px-2 py-1 rounded text-xs font-semibold ${batch.status === "Running" ? "bg-blue-50 text-blue-700" : "bg-emerald-50 text-emerald-700"}`}>{batch.status}</span>
+                                                ) : "—"}
+                                            </td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.startDate} /></td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.endDate} /></td>
+                                            {isAdmin && (
+                                                <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                                    <button type="button" disabled={!batchDates?.has(batch.name)}
+                                                        onClick={() => setDateEditorBatch(batchDates?.get(batch.name) ?? null)}
+                                                        aria-label={`Edit dates for ${batch.name}`}
+                                                        className="rounded-lg border border-emerald-600/30 px-3 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-50">
+                                                        {batch.startDate || batch.endDate ? "Edit" : "Set dates"}
+                                                    </button>
+                                                </td>
+                                            )}
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.unemployed}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.other}</td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             )}
 
