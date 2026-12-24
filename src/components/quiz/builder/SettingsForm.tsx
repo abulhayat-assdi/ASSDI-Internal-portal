@@ -1,6 +1,7 @@
 "use client";
 
 import RichTextEditor from "@/components/ui/RichTextEditor";
+import { pickableBatchNames } from "@/lib/batchOptions";
 import { optionLabel, type Batch, type LabelStyle, type QuizSettings } from "../types";
 import { Seg, Switch, fieldClass, labelClass } from "../ui";
 
@@ -36,8 +37,8 @@ export default function SettingsForm({ s, onChange, batches }: Props) {
                 <label className={labelClass}>ব্যাচ *</label>
                 <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => toggleBatch("all")} className={chip(allSelected)}>সব ব্যাচ</button>
-                    {batches.map((b) => (
-                        <button type="button" key={b.id} onClick={() => toggleBatch(b.name)} className={chip(!allSelected && s.batchNames.includes(b.name))}>{b.name}</button>
+                    {pickableBatchNames(batches.map((b) => b.name), s.batchNames).map((name) => (
+                        <button type="button" key={name} onClick={() => toggleBatch(name)} className={chip(!allSelected && s.batchNames.includes(name))}>{name}</button>
                     ))}
                 </div>
                 {batches.length === 0 && <p className="text-xs text-slate-400 mt-1">কোনো active ব্যাচ পাওয়া যায়নি।</p>}

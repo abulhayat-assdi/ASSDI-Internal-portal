@@ -1,3 +1,4 @@
+import { loadRunningBatches } from "@/lib/batchOptionsServer";
 import "server-only";
 import {
   loadPracticeDataset,
@@ -222,11 +223,8 @@ export async function bootstrap(ctx: Identity) {
     ? await withCourseContext(
         { courseId: ctx.courseId, isSuperAdmin: false },
         (tx) =>
-          tx.batch.findMany({
-            where: { courseId: ctx.courseId },
-            select: { id: true, name: true },
-            orderBy: { name: "asc" },
-          }),
+          // Offered for setting up a new workspace, so running batches only.
+          loadRunningBatches(tx, ctx.courseId),
       )
     : [];
   return {

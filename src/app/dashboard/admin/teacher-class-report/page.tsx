@@ -1,16 +1,12 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { runningBatchNames, type BatchOption } from "@/lib/batchOptions";
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { useCourseName } from "@/contexts/BrandingContext";
 import { dhakaDate, formatClock, formatDuration } from "@/lib/teacherClassLog";
 import { addTeacherClassReportSheets, teacherClassReportFileName, type ReportClass } from "@/lib/teacherClassReportExport";
-
-interface Batch {
-    id: string;
-    name: string;
-    status?: "active" | "archived";
-}
 
 interface TeacherRow {
     teacherUid: string;
@@ -48,7 +44,7 @@ const monthStart = () => `${dhakaDate().slice(0, 8)}01`;
 
 export default function TeacherClassReportPage() {
     const courseName = useCourseName();
-    const [batches, setBatches] = useState<Batch[]>([]);
+    const [batches, setBatches] = useState<BatchOption[]>([]);
     const [teachers, setTeachers] = useState<{ id: string; displayName: string }[]>([]);
     const [subjects, setSubjects] = useState<{ id: string; name: string }[]>([]);
 
@@ -212,12 +208,7 @@ export default function TeacherClassReportPage() {
                     <label className="block text-xs text-slate-500 mb-1">ব্যাচ</label>
                     <select value={batchName} onChange={(e) => setBatchName(e.target.value)} className={inputCls}>
                         <option value="">সব ব্যাচ</option>
-                        {batches.map((b) => (
-                            <option key={b.id} value={b.name}>
-                                {b.name}
-                                {b.status === "archived" ? " (completed)" : ""}
-                            </option>
-                        ))}
+                        <BatchSelectOptions names={batches.map((b) => b.name)} running={runningBatchNames(batches)} />
                     </select>
                 </div>
             </div>

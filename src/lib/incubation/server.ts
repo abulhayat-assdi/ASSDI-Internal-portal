@@ -17,6 +17,8 @@ import {
   lockedMessage,
   PROGRAM_STATUSES,
 } from "./lifecycle";
+import { compareBatchNames } from "@/lib/batchOptions";
+import { loadRunningBatches } from "@/lib/batchOptionsServer";
 import { withCourseContext } from "@/lib/db";
 import { endTracks } from "@/lib/tracking/tracks";
 import { buildMonitor, issuesFor } from "./monitor";
@@ -139,6 +141,19 @@ export async function featureTx<T>(actor: Actor, fn: (tx: Tx) => Promise<T>) {
     { timeout: 30000, maxWait: 10000 },
   );
 }
+/** Batches a program can be given; the form hides the finished ones until asked. */
+async function programBatches(tx: Tx, courseId: string) {
+  const rows = await tx.batchStudent.findMany({
+    where: { courseId },
+    distinct: ["batchName"],
+    select: { batchName: true },
+  });
+  const running = new Set((await loadRunningBatches(tx, courseId)).map((b) => b.name));
+  return rows
+    .map((r) => ({ batchName: r.batchName, running: running.has(r.batchName) }))
+    .sort((a, b) => compareBatchNames(a.batchName, b.batchName));
+}
+
 async function studentIdentity(tx: Tx, actor: Actor) {
   const u = await tx.user.findUnique({
     where: { id: actor.id },
@@ -678,11 +693,7 @@ export async function overview(
         manager,
         supervisor,
         batches: manager
-          ? await tx.batchStudent.findMany({
-              where: { courseId: actor.courseId },
-              distinct: ["batchName"],
-              select: { batchName: true },
-            })
+          ? await programBatches(tx, actor.courseId)
           : [],
         staff: manager
           ? await tx.user.findMany({
@@ -827,11 +838,7 @@ export async function overview(
         : Promise.resolve([]),
     ]);
     const batches = manager
-      ? await tx.batchStudent.findMany({
-          where: { courseId: actor.courseId },
-          distinct: ["batchName"],
-          select: { batchName: true },
-        })
+      ? await programBatches(tx, actor.courseId)
       : [];
     const transferTeams = await tx.incubationTeam.findMany({
       where: { programId, active: true },

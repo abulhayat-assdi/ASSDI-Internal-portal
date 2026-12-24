@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isAdmin, isTeacherOrAdmin } from "@/lib/auth";
+import { loadBatchOptions } from "@/lib/batchOptionsServer";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /** GET /api/schedule/batches
  *  - Admin: returns ALL batches (active + archived) for management
- *  - Teacher: returns only active batches
+ *  - Teacher: returns only active batches, or every batch with ?all=1
+ *  A batch whose students have all completed counts as archived.
  */
 export async function GET(req: NextRequest) {
     const user = await getSessionUser(req);
@@ -16,16 +18,10 @@ export async function GET(req: NextRequest) {
     }
     const courseId = user.courseId;
 
-    const where = isAdmin(user) ? { courseId } : { courseId, status: "active" as const };
+    const all = isAdmin(user) || new URL(req.url).searchParams.get("all") === "1";
+    const batches = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) => loadBatchOptions(tx, courseId));
 
-    const batches = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-        tx.batch.findMany({
-            where,
-            orderBy: { name: "asc" },
-        })
-    );
-
-    return NextResponse.json(batches);
+    return NextResponse.json(all ? batches : batches.filter((b) => b.status === "active"));
 }
 
 /** POST /api/schedule/batches — add a new batch (admin only) */

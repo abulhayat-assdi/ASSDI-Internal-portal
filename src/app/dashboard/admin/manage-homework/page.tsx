@@ -1,5 +1,7 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
@@ -34,6 +36,7 @@ export default function ManageHomeworkPage() {
 
     // Folder view state
     const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+    const { running: runningBatches } = useBatchOptions();
 
     // Reset selected folder when filters change
     useEffect(() => {
@@ -235,9 +238,7 @@ export default function ManageHomeworkPage() {
                         className="block w-full py-2.5 px-3 border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:border-[#059669] sm:text-sm transition-colors"
                     >
                         <option value="all">💳 All Batches</option>
-                        {uniqueBatches.map(b => (
-                            <option key={b} value={b}>{b}</option>
-                        ))}
+                        <BatchSelectOptions names={uniqueBatches} running={runningBatches} />
                     </select>
                 </div>
             </div>

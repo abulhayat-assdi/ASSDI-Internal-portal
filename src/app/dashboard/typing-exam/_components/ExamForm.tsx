@@ -1,5 +1,6 @@
 "use client";
 
+import { pickableBatchNames } from "@/lib/batchOptions";
 import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Users, Lock, Type, Gauge, Calendar, Link2, AlertTriangle } from "lucide-react";
@@ -64,6 +65,8 @@ type ExamFormProps = {
 export default function ExamForm({ mode, initialValues, batches, categories, onSubmit, saving, error }: ExamFormProps) {
   const reduceMotion = useReducedMotion();
   const [values, setValues] = useState<ExamFormValues>(initialValues);
+  // Running batches, plus finished ones this exam already has.
+  const pickable = pickableBatchNames(batches.map((b) => b.name), [...initialValues.batchNames, ...values.batchNames]);
 
   function toggleBatch(name: string) {
     setValues((f) => ({
@@ -145,22 +148,22 @@ export default function ExamForm({ mode, initialValues, batches, categories, onS
             <Users className="h-3.5 w-3.5" strokeWidth={2} />
             ব্যাচ নির্বাচন করুন *
           </label>
-          {batches.length === 0 ? (
+          {pickable.length === 0 ? (
             <p className="text-xs text-slate-400">কোনো active ব্যাচ পাওয়া যায়নি।</p>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {batches.map((b) => (
+              {pickable.map((name) => (
                 <button
                   type="button"
-                  key={b.id}
-                  onClick={() => toggleBatch(b.name)}
+                  key={name}
+                  onClick={() => toggleBatch(name)}
                   className={`cursor-pointer text-sm px-3 py-1.5 rounded-lg border transition-colors ${
-                    values.batchNames.includes(b.name)
+                    values.batchNames.includes(name)
                       ? "border-brand-400 bg-brand-50 text-brand-700"
                       : "border-slate-200 text-slate-600 hover:bg-slate-50"
                   }`}
                 >
-                  {b.name}
+                  {name}
                 </button>
               ))}
             </div>

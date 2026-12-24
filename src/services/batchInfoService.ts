@@ -3,6 +3,7 @@
 // ============================================================
 
 import type { BatchDateRecord, BatchDates } from "@/lib/batchDates";
+import type { BatchOption } from "@/lib/batchOptions";
 
 export interface BatchStudent {
     id?: string;
@@ -200,9 +201,10 @@ export const deleteBatch = async (batchName: string): Promise<void> => {
 };
 
 /** Return unique batch names from all students */
-export const getPublicUniqueBatches = async (): Promise<string[]> => {
-    const students = await getAllBatchStudents();
-    const names = new Set<string>(students.map((s) => s.batchName));
-    return Array.from(names).sort();
-};
+/** Every batch of the course with its status (see lib/batchOptions). */
+export async function getBatchOptions(): Promise<BatchOption[]> {
+    const res = await fetch("/api/schedule/batches?all=1", { cache: "no-store" });
+    if (!res.ok) throw new Error("Could not load batches.");
+    return res.json();
+}
 

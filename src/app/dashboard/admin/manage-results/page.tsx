@@ -1,5 +1,7 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 import { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { exportRowsToXlsx, type ExportRow } from "@/lib/exportRows";
@@ -39,6 +41,7 @@ export default function ManageResultsPage() {
     const [allStudents, setAllStudents] = useState<StudentBatchInfo[]>([]);
     const [allResults, setAllResults] = useState<ExamResult[]>([]);
     const [batches, setBatches] = useState<string[]>([]);
+    const { running: runningBatches } = useBatchOptions();
     const [selectedBatch, setSelectedBatch] = useState<string>("");
     const [batchStudentsList, setBatchStudentsList] = useState<{ student: StudentBatchInfo, result: ExamResult | undefined }[]>([]);
     const [loading, setLoading] = useState(true);
@@ -328,7 +331,7 @@ export default function ManageResultsPage() {
                         className="block w-full py-2.5 px-3 border border-gray-300 bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:border-[#059669] sm:text-sm transition-colors"
                     >
                         <option value="" disabled>Select a batch to begin</option>
-                        {batches.map(b => <option key={b} value={b}>{b}</option>)}
+                        <BatchSelectOptions names={batches} running={runningBatches} />
                     </select>
                 </div>
             </div>

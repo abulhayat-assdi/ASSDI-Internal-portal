@@ -4,6 +4,7 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { withCourseContext } from "@/lib/db";
+import { loadRunningBatches } from "@/lib/batchOptionsServer";
 import { getSessionUser, hasRequiredPermission } from "@/lib/auth";
 import { validateThresholds } from "@/lib/typing-exam/scoring";
 import { pickBankPassage, EXAM_TEXT_CATEGORIES, type ExamTextLanguage } from "@/lib/typing-exam/content";
@@ -35,11 +36,7 @@ export async function GET(req: NextRequest) {
     });
     const countMap = new Map(counts.map((c) => [c.examId, c._count.id]));
 
-    const batches = await tx.batch.findMany({
-      where: { courseId, status: "active" },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    });
+    const batches = await loadRunningBatches(tx, courseId);
 
     return {
       exams: exams.map((e) => ({

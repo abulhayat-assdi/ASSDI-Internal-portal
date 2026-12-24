@@ -1,5 +1,7 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { runningBatchNames, type BatchOption } from "@/lib/batchOptions";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
@@ -14,12 +16,6 @@ import {
 } from "@/lib/attendance";
 import { formatMinutes, type TopicRow } from "@/lib/attendanceReport";
 import type { AttendanceSessionKind, AttendanceStatus } from "@prisma/client";
-
-interface Batch {
-    id: string;
-    name: string;
-    status?: "active" | "archived";
-}
 
 interface Summary {
     studentId: string;
@@ -67,7 +63,7 @@ function monthStart(): string {
 }
 
 export default function AttendanceReportPage() {
-    const [batches, setBatches] = useState<Batch[]>([]);
+    const [batches, setBatches] = useState<BatchOption[]>([]);
     const [batchName, setBatchName] = useState("ALL");
     const [from, setFrom] = useState(monthStart());
     const [to, setTo] = useState(todayStr());
@@ -262,12 +258,7 @@ export default function AttendanceReportPage() {
                         className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                     >
                         <option value="ALL">সব ব্যাচ</option>
-                        {visibleBatches.map((b) => (
-                            <option key={b.id} value={b.name}>
-                                {b.name}
-                                {b.status === "archived" ? " (Completed)" : ""}
-                            </option>
-                        ))}
+                        <BatchSelectOptions names={visibleBatches.map((b) => b.name)} running={runningBatchNames(visibleBatches)} />
                     </select>
                 </div>
                 <div>

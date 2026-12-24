@@ -1,5 +1,8 @@
 "use client";
 
+import { splitBatchNames } from "@/lib/batchOptions";
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { leaveMinutes, leaveHours, validateLeaveWindow, formatLeaveDuration, formatLeaveTime } from "@/lib/leaveDuration";
 import Link from "next/link";
@@ -126,6 +129,7 @@ function LegacyStudentLeavesPage() {
     // Search and filter states
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedBatch, setSelectedBatch] = useState("ALL");
+    const { running: runningBatches } = useBatchOptions();
 
     // Download Modal states
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -599,9 +603,7 @@ function LegacyStudentLeavesPage() {
                             className="block w-full py-2.5 px-3 border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:border-[#059669] text-sm transition-colors text-slate-700 font-medium"
                         >
                             <option value="ALL">💳 All Batches</option>
-                            {uniqueBatches.map((b) => (
-                                <option key={b} value={b}>{b}</option>
-                            ))}
+                            <BatchSelectOptions names={uniqueBatches} running={runningBatches} />
                         </select>
                     </div>
 
@@ -609,7 +611,7 @@ function LegacyStudentLeavesPage() {
                     <div className="shrink-0 w-full md:w-auto">
                         <button
                             onClick={() => {
-                                setExportBatch(selectedBatch === "ALL" ? (uniqueBatches[0] || "ALL") : selectedBatch);
+                                setExportBatch(selectedBatch === "ALL" ? (splitBatchNames(uniqueBatches, runningBatches ?? []).running[0] ?? uniqueBatches[0] ?? "ALL") : selectedBatch);
                                 setIsExportModalOpen(true);
                             }}
                             className="w-full md:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-[#f0fdf4] text-[#059669] border border-[#059669]/20 text-sm font-semibold rounded-xl hover:bg-[#dcfce7] transition-colors shadow-sm whitespace-nowrap cursor-pointer"
@@ -1012,9 +1014,7 @@ function LegacyStudentLeavesPage() {
                                 className="w-full p-2.5 text-xs border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:bg-white text-slate-800 font-medium"
                             >
                                 {exportTargetType === "batch" && <option value="ALL">💳 All Batches (সকল ব্যাচ)</option>}
-                                {uniqueBatches.map((b) => (
-                                    <option key={b} value={b}>{b}</option>
-                                ))}
+                                <BatchSelectOptions names={uniqueBatches} running={runningBatches} />
                             </select>
                         </div>
 

@@ -7,7 +7,8 @@ import {
     updateModuleResource, toggleModuleResourceVisibility, deleteModuleResource
 } from "@/services/moduleResourceService";
 import { getAllResources, Resource } from "@/services/resourceService";
-import { getPublicUniqueBatches } from "@/services/batchInfoService";
+import { pickableBatchNames } from "@/lib/batchOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
 
@@ -29,7 +30,7 @@ export default function AdminResourceManagementPage() {
 
     const [courseModules, setCourseModules] = useState<Resource[]>([]);
     const [allResources, setAllResources] = useState<ModuleResource[]>([]);
-    const [batchNames, setBatchNames] = useState<string[]>([]);
+    const runningBatches = useBatchOptions().running ?? [];
     const [loading, setLoading] = useState(true);
     const [expandedModuleId, setExpandedModuleId] = useState<string | null>(null);
     const [filterTeacher, setFilterTeacher] = useState("all");
@@ -49,14 +50,12 @@ export default function AdminResourceManagementPage() {
     const fetchAll = async () => {
         setLoading(true);
         try {
-            const [mods, resources, batches] = await Promise.all([
+            const [mods, resources] = await Promise.all([
                 getAllResources(),
                 getAllModuleResources(),
-                getPublicUniqueBatches(),
             ]);
             setCourseModules(mods.filter(r => r.category === "Course Module"));
             setAllResources(resources);
-            setBatchNames(batches);
         } catch (err) {
             console.error("Error loading data:", err);
         } finally {
@@ -369,7 +368,7 @@ export default function AdminResourceManagementPage() {
                                     <span className="ml-2 text-xs font-normal text-gray-400">(কোনো batch select না করলে সব batch দেখতে পাবে)</span>
                                 </label>
                                 <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto border border-gray-200 rounded-xl p-3">
-                                    {batchNames.map(batch => (
+                                    {pickableBatchNames(runningBatches, [...(editingResource?.visibleForBatches ?? []), ...uploadForm.visibleForBatches]).map(batch => (
                                         <button key={batch} type="button" onClick={() => toggleBatch(batch)} className={`px-3 py-1 text-xs font-semibold rounded-full border transition-all ${uploadForm.visibleForBatches.includes(batch) ? "bg-[#1e3a5f] text-white border-[#1e3a5f]" : "bg-white text-gray-600 border-gray-200 hover:border-[#1e3a5f]"}`}>
                                             {batch}
                                         </button>

@@ -144,10 +144,12 @@ export function ApplyTemplateModal({ open, onClose, onDone, meta }: ApplyTemplat
     const batchById = useMemo(() => new Map(meta.batches.map((b) => [b.id, b])), [meta.batches]);
     const batchOptions = useMemo(
         () =>
-            [...meta.batches]
+            meta.batches
+                // Running batches, plus finished ones this program already has.
+                .filter((b) => b.status === "active" || batchIds.includes(b.id))
                 .sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active"))
                 .map((b) => ({ id: b.id, label: b.name, sub: b.status === "active" ? undefined : b.status, muted: b.status !== "active" })),
-        [meta.batches]
+        [meta.batches, batchIds]
     );
 
     function selectTemplate(t: TimelineTemplateDTO) {

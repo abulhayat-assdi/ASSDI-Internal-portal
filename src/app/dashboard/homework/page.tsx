@@ -68,7 +68,9 @@ function MarksFields({
         </div>
     );
 }
-import { getAllBatchInfo, getPublicUniqueBatches } from "@/services/batchInfoService";
+import { getAllBatchInfo } from "@/services/batchInfoService";
+import { pickableBatchNames } from "@/lib/batchOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 
 // Open folder lives in the URL (?folder=<assignmentId>|other) so a browser
 // refresh lands back inside the same folder instead of the folder list.
@@ -92,7 +94,7 @@ export default function HomeworkViewPage() {
 
     // Data States
     const [assignments, setAssignments] = useState<HomeworkAssignment[]>([]);
-    const [allBatches, setAllBatches] = useState<string[]>([]);
+    const runningBatches = useBatchOptions().running ?? [];
     const [homework, setHomework] = useState<HomeworkSubmission[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -156,10 +158,6 @@ export default function HomeworkViewPage() {
         if (silent) setRefreshing(true);
         else setLoading(true);
         try {
-            // Load batches for the dropdown
-            const batches = await getPublicUniqueBatches();
-            setAllBatches(batches);
-
             if (isAdmin) {
                  const batchData = await getAllBatchInfo();
                  // Auto-cleanup: check completed batches (Admin only)
@@ -641,7 +639,7 @@ export default function HomeworkViewPage() {
                             className="px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#059669]"
                         >
                             <option value="all">All Batches</option>
-                            {allBatches.map(b => (
+                            {pickableBatchNames(runningBatches, assignments.map(a => a.batchName)).map(b => (
                                 <option key={b} value={b}>{b}</option>
                             ))}
                         </select>
@@ -1141,7 +1139,7 @@ export default function HomeworkViewPage() {
                                     className="w-full px-4 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
                                 >
                                     <option value="all">🌐 All Batches</option>
-                                    {allBatches.map(b => (
+                                    {pickableBatchNames(runningBatches, [assignmentToEdit?.batchName]).map(b => (
                                         <option key={b} value={b}>{b}</option>
                                     ))}
                                 </select>
@@ -1376,7 +1374,7 @@ export default function HomeworkViewPage() {
                                 >
                                     <option value="" disabled>— ব্যাচ বেছে নিন —</option>
                                     <option value="all">🌐 All Batches (সব চলমান ব্যাচের সবাই ইমেইল পাবে)</option>
-                                    {allBatches.map(b => (
+                                    {runningBatches.map(b => (
                                         <option key={b} value={b}>{b}</option>
                                     ))}
                                 </select>

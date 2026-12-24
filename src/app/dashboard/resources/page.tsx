@@ -16,7 +16,8 @@ import {
     addModuleFolder, updateModuleFolder,
     toggleModuleFolderVisibility, deleteModuleFolder,
 } from "@/services/moduleFolderService";
-import { getPublicUniqueBatches } from "@/services/batchInfoService";
+import { pickableBatchNames } from "@/lib/batchOptions";
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 const RESOURCE_TYPES: ResourceType[] = ["Presentation", "Notes", "Assignment", "Practice", "Other"];
@@ -70,7 +71,7 @@ export default function ResourceManagementPage() {
 
     const [rootFolders, setRootFolders]   = useState<FolderNode[]>([]);
     const [rootFiles,   setRootFiles]     = useState<ModuleResource[]>([]);
-    const [batchNames,  setBatchNames]    = useState<string[]>([]);
+    const runningBatches = useBatchOptions().running ?? [];
     const [loading,     setLoading]       = useState(true);
     const [dbError,     setDbError]       = useState(false);
 
@@ -96,12 +97,10 @@ export default function ResourceManagementPage() {
         setLoading(true);
         setDbError(false);
         try {
-            const [roots, allFiles, batches] = await Promise.all([
+            const [roots, allFiles] = await Promise.all([
                 getRootFoldersByTeacher(user.id),
                 getModuleResourcesByTeacher(user.id),
-                getPublicUniqueBatches(),
             ]);
-            setBatchNames(batches);
             setRootFiles(allFiles.filter(f => !f.folderId));
 
             const filesByFolder: Record<string, ModuleResource[]> = {};
@@ -334,9 +333,9 @@ export default function ResourceManagementPage() {
                 <span className="ml-2 text-xs font-normal text-gray-400">(না বাছাই করলে সব batch দেখবে)</span>
             </label>
             <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto border border-gray-200 rounded-xl p-3">
-                {batchNames.length === 0
+                {pickableBatchNames(runningBatches, form.visibleForBatches).length === 0
                     ? <p className="text-xs text-gray-400">No batches found</p>
-                    : batchNames.map(b => (
+                    : pickableBatchNames(runningBatches, form.visibleForBatches).map(b => (
                         <button key={b} type="button" onClick={() => toggleBatch(b, form, setForm)}
                             className={`px-3 py-1 text-xs font-semibold rounded-full border transition-all ${
                                 form.visibleForBatches.includes(b)

@@ -48,7 +48,7 @@ export default async function AdminStudentPage(
     if (all.length > 0 && memberships.length === 0) {
       throw new ForbiddenError();
     }
-    batches = (await store.listBatches(orgIds)).map((b) => ({
+    batches = (await store.listBatches(orgIds)).filter((b) => b.isActive || memberships.some((m) => m.batchId === b.id)).map((b) => ({
       id: b.id,
       name: b.name,
     }));

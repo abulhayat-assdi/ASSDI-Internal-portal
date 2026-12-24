@@ -1,5 +1,6 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
@@ -439,6 +440,10 @@ export default function AllBatchInfoPage() {
 
     const uniqueBatchesList = Array.from(new Set([...allStudents.map(s => s.batchName), ...(batchDates?.keys() ?? [])]))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    // From the students on screen, so completing a batch moves it at once.
+    const runningNames = new Set(allStudents.filter(s => s.batchType !== "Completed").map(s => s.batchName));
+    const namesWithStudents = new Set(allStudents.map(s => s.batchName));
+    const runningBatches = uniqueBatchesList.filter(n => runningNames.has(n) || !namesWithStudents.has(n));
     // Batch-wise breakdown, always over all students; the Excel export uses the same figures.
     const batchWiseData = summarizeBatches(uniqueBatchesList, allStudents, batchDates ?? new Map());
 
@@ -937,9 +942,7 @@ export default function AllBatchInfoPage() {
                         className="block w-full py-2.5 px-3 border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:border-[#059669] sm:text-sm transition-colors"
                     >
                         <option value="all">💳 All Batches</option>
-                        {uniqueBatchesList.map(batchName => (
-                            <option key={batchName} value={batchName}>{batchName}</option>
-                        ))}
+                        <BatchSelectOptions names={uniqueBatchesList} running={runningBatches} />
                     </select>
                 </div>
                 <div className="shrink-0">
@@ -1161,9 +1164,7 @@ export default function AllBatchInfoPage() {
                                 className="block w-full py-2.5 px-3 border border-gray-300 bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669] focus:border-[#059669] sm:text-sm transition-colors mb-6"
                             >
                                 <option value="all">💳 All Batches</option>
-                                {uniqueBatchesList.map(batchName => (
-                                    <option key={batchName} value={batchName}>{batchName}</option>
-                                ))}
+                                <BatchSelectOptions names={uniqueBatchesList} running={runningBatches} />
                             </select>
                             <button
                                 onClick={() => executeExportExcel(selectedExportBatch)}

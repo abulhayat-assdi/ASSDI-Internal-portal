@@ -1,15 +1,12 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { runningBatchNames, type BatchOption } from "@/lib/batchOptions";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { exportRowsToXlsx, exportRowsToCsv } from "@/lib/exportRows";
 import { LOW_ATTENDANCE_THRESHOLD, today as todayStr } from "@/lib/attendance";
-
-interface Batch {
-    id: string;
-    name: string;
-}
 
 interface StudentRow {
     roll: string;
@@ -58,7 +55,7 @@ function monthStart(): string {
 const pct = (v: number | null) => (v === null ? "—" : `${v}%`);
 
 export default function ReportsPage() {
-    const [batches, setBatches] = useState<Batch[]>([]);
+    const [batches, setBatches] = useState<BatchOption[]>([]);
     const [batchName, setBatchName] = useState("ALL");
     const [from, setFrom] = useState(monthStart());
     const [to, setTo] = useState(todayStr());
@@ -163,11 +160,7 @@ export default function ReportsPage() {
                         className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                     >
                         <option value="ALL">সব ব্যাচ</option>
-                        {batches.map((b) => (
-                            <option key={b.id} value={b.name}>
-                                {b.name}
-                            </option>
-                        ))}
+                        <BatchSelectOptions names={batches.map((b) => b.name)} running={runningBatchNames(batches)} />
                     </select>
                 </div>
                 <div>

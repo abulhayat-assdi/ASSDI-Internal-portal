@@ -1,5 +1,6 @@
 "use client";
 
+import { useBatchOptions } from "@/hooks/useBatchOptions";
 import React, { useState, useEffect } from "react";
 import PeriodFields from "@/components/competitions/PeriodFields";
 import { periodError, toReportDate } from "@/lib/competitions";
@@ -41,27 +42,11 @@ export default function CreateCompetitionPage() {
   const [templates, setTemplates] = useState<{ id: string, name: string, schema: any }[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
 
-  const [batches, setBatches] = useState<string[]>([]);
+  const runningBatches = useBatchOptions().running ?? [];
 
   useEffect(() => {
     fetchTemplates();
-    fetchBatches();
   }, []);
-
-  const fetchBatches = async () => {
-    try {
-      const res = await fetch("/api/batch-info?all=true");
-      if (res.ok) {
-        const data = await res.json();
-        const rawList = Array.isArray(data) ? data : (data.data || []);
-        const uniqueNames = Array.from(new Set(rawList.map((b: any) => b.batchName))).filter(Boolean) as string[];
-        uniqueNames.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-        setBatches(uniqueNames);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   const fetchTemplates = async () => {
     const defaultBattleOfCupsTemplate = {
@@ -304,7 +289,7 @@ export default function CreateCompetitionPage() {
               onChange={(e) => setBatchName(e.target.value)}
             >
               <option value="">-- Select Batch --</option>
-              {batches.map(b => (
+              {runningBatches.map(b => (
                 <option key={b} value={b}>{b}</option>
               ))}
             </select>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useBatchOptions } from "@/hooks/useBatchOptions";
+import { pickableBatchNames } from "@/lib/batchOptions";
 import React, { useState, useEffect } from "react";
 import PeriodFields from "@/components/competitions/PeriodFields";
 import { periodError, toReportDate } from "@/lib/competitions";
@@ -44,27 +46,13 @@ export default function EditCompetitionPage() {
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [batches, setBatches] = useState<string[]>([]);
+  const runningBatches = useBatchOptions().running ?? [];
+  // The batch it was made for, kept in the list even after that batch finishes.
+  const [savedBatch, setSavedBatch] = useState("");
 
   useEffect(() => {
     fetchCompetition();
-    fetchBatches();
   }, [id]);
-
-  const fetchBatches = async () => {
-    try {
-      const res = await fetch("/api/batch-info?all=true");
-      if (res.ok) {
-        const data = await res.json();
-        const rawList = Array.isArray(data) ? data : (data.data || []);
-        const uniqueNames = Array.from(new Set(rawList.map((b: any) => b.batchName))).filter(Boolean) as string[];
-        uniqueNames.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-        setBatches(uniqueNames);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   const fetchCompetition = async () => {
     try {
@@ -74,6 +62,7 @@ export default function EditCompetitionPage() {
         setTitle(data.title || "");
         setDescription(data.description || "");
         setBatchName(data.batchName || "");
+        setSavedBatch(data.batchName || "");
         setStartDate(toReportDate(data.startDate));
         setEndDate(data.endDate ? toReportDate(data.endDate) : "");
         setIsActive(data.isActive !== undefined ? data.isActive : true);
@@ -245,7 +234,7 @@ export default function EditCompetitionPage() {
                 onChange={(e) => setBatchName(e.target.value)}
               >
                 <option value="">-- Select Batch --</option>
-                {batches.map(b => (
+                {pickableBatchNames(runningBatches, [savedBatch]).map(b => (
                   <option key={b} value={b}>{b}</option>
                 ))}
               </select>

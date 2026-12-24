@@ -300,6 +300,7 @@ export default function IncubationApp({
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [editor, setEditor] = useState<Editor | null>(null),
+    [showFinishedBatches, setShowFinishedBatches] = useState(false),
     [sheetOpen, setSheetOpen] = useState(false),
     backdropPress = useRef(false),
     [filters, setFilters] = useState<ReportFilters>({}),
@@ -1589,6 +1590,12 @@ export default function IncubationApp({
                                 (x) => x.batchName === b.batchName,
                               ) === i,
                           )
+                          .filter(
+                            (b: Row) =>
+                              showFinishedBatches ||
+                              b.running !== false ||
+                              editor.data.batchNames.includes(b.batchName),
+                          )
                           .map((b: Row) => (
                             <label key={b.batchName}>
                               <input
@@ -1611,6 +1618,15 @@ export default function IncubationApp({
                             </label>
                           ))}
                       </div>
+                      {bundle?.batches?.some((b: Row) => b.running === false) && (
+                        <button
+                          type="button"
+                          style={{ marginTop: 6, fontSize: 12, textDecoration: "underline" }}
+                          onClick={() => setShowFinishedBatches((v) => !v)}
+                        >
+                          {showFinishedBatches ? "Hide finished batches" : "Show finished batches"}
+                        </button>
+                      )}
                     </Field>
                     <Field name="Staff who receive this program's daily reminders (every teacher in the course can manage it)">
                       <div className="inc-checklist">

@@ -1,5 +1,8 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
+import { runningBatchNames } from "@/lib/batchOptions";
+import { getBatchOptions } from "@/services/batchInfoService";
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
@@ -21,6 +24,7 @@ interface Group {
 
 export default function CompetitionGroupsPage() {
   const [batches, setBatches] = useState<string[]>([]);
+  const [running, setRunning] = useState<string[]>([]);
   const [selectedBatch, setSelectedBatch] = useState<string>("");
   const [students, setStudents] = useState<Student[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -55,17 +59,12 @@ export default function CompetitionGroupsPage() {
 
   const fetchBatches = async () => {
     try {
-      const res = await fetch("/api/batch-info?all=true");
-      if (res.ok) {
-        const data = await res.json();
-        const rawList = Array.isArray(data) ? data : (data.data || []);
-        const uniqueNames = Array.from(new Set(rawList.map((b: any) => b.batchName))).filter(Boolean) as string[];
-        uniqueNames.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-        setBatches(uniqueNames);
-        if (uniqueNames.length > 0) {
-          setSelectedBatch(uniqueNames[0]);
-        }
-      }
+      const all = await getBatchOptions();
+      const runningNames = runningBatchNames(all);
+      setBatches(all.map((b) => b.name));
+      setRunning(runningNames);
+      const first = runningNames[0] ?? all[all.length - 1]?.name;
+      if (first) setSelectedBatch(first);
     } catch (e) {
       console.error(e);
     }
@@ -263,9 +262,7 @@ export default function CompetitionGroupsPage() {
             onChange={(e) => setSelectedBatch(e.target.value)}
             className="w-full md:w-72 bg-slate-50 border border-slate-300 text-slate-800 px-4 py-2.5 rounded-lg font-medium text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
           >
-            {batches.map(b => (
-              <option key={b} value={b}>{b}</option>
-            ))}
+            <BatchSelectOptions names={batches} running={running} />
           </select>
         </div>
 

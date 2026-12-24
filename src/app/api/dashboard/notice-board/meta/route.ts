@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadBatchOptions } from "@/lib/batchOptionsServer";
 import { canManageNoticeBoard } from "@/lib/noticeBoard/access";
 import { ensureDefaultCategories } from "@/lib/noticeBoard/server/categories";
 import { errorResponse, inCourse, requireBoardSession } from "@/lib/noticeBoard/server/http";
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
             await ensureDefaultCategories(tx, user.courseId);
             const [categories, batches] = await Promise.all([
                 tx.noticeCategory.findMany({ where: { courseId: user.courseId, archived: false }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
-                tx.batch.findMany({ where: { courseId: user.courseId }, select: { id: true, name: true, status: true } }),
+                loadBatchOptions(tx, user.courseId),
             ]);
             return { categories, batches };
         });

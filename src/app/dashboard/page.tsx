@@ -1,5 +1,6 @@
 "use client";
 
+import BatchSelectOptions from "@/components/batches/BatchSelectOptions";
 import { CardBody } from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import { useEffect, useMemo, useState } from "react";
@@ -272,9 +273,10 @@ export default function DashboardPage() {
                         >
                             <option value={FILTER_EVERYTHING}>All notices</option>
                             <option value={ALL_BATCHES}>Only &quot;All batches&quot; notices</option>
-                            {filterBatches.map((name) => (
-                                <option key={name} value={name}>{name}</option>
-                            ))}
+                            <BatchSelectOptions
+                                names={filterBatches}
+                                running={batchOptions.filter((b) => !isArchivedBatch(b)).map((b) => b.name)}
+                            />
                         </select>
                     </label>
                     </div>

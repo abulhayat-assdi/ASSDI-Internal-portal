@@ -342,10 +342,12 @@ export function EventFormModal({ open, onClose, onSaved, eventId, duplicateFromI
 
     const batchOptions = useMemo(
         () =>
-            [...meta.batches]
+            meta.batches
+                // Running batches, plus finished ones this program already has.
+                .filter((b) => b.status === "active" || form.batchIds.includes(b.id) || !!source?.batches.some((x) => x.id === b.id))
                 .sort((a, b) => Number(a.status !== "active") - Number(b.status !== "active"))
                 .map((b) => ({ id: b.id, label: b.name, sub: b.status === "active" ? undefined : b.status, muted: b.status !== "active" })),
-        [meta.batches]
+        [meta.batches, form.batchIds, source]
     );
     const staffOptions = useMemo(() => staff.map((s) => ({ id: s.id, label: s.displayName, sub: s.roleLabel })), [staff]);
 

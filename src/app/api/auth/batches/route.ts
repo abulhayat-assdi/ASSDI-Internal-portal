@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 import { NextRequest, NextResponse } from 'next/server';
 import { withCourseContext } from '@/lib/db';
+import { loadBatchOptions } from '@/lib/batchOptionsServer';
 
 /**
  * GET /api/auth/batches
@@ -46,11 +47,7 @@ export async function GET(req: NextRequest) {
             }
 
             // mode === 'raw' — return batch metadata (name + status) for public pages
-            const batches = await tx.batch.findMany({
-                where: { courseId },
-                select: { name: true, status: true },
-                orderBy: { name: 'asc' },
-            });
+            const batches = await loadBatchOptions(tx, courseId);
 
             // Supplement: find any batch names in batch_students not in batches table
             const studentBatches = await tx.batchStudent.findMany({
