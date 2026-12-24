@@ -6,7 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { StudentBatchInfo, saveBatchInfo, loadAllBatchInfo, getBatchDates, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
 import Button from "@/components/ui/Button";
-import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel } from "@/lib/currentlyDoing";
+import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel, CURRENTLY_DOING_OPTIONS } from "@/lib/currentlyDoing";
 import BatchDatesEditor from "@/components/students/BatchDatesEditor";
 import RegistrationLockPanel from "@/components/students/RegistrationLockPanel";
 import toast from "react-hot-toast";
@@ -171,7 +171,9 @@ const GRID_COLUMN_META: { key: string; label: string; width: number }[] = [
     { key: "courseStatus", label: "Course Status", width: 140 },
     { key: "currentlyDoing", label: "Currently Doing", width: 150 },
     { key: "companyName", label: "Company Name", width: 160 },
+    { key: "designation", label: "Designation", width: 160 },
     { key: "businessName", label: "Business Name", width: 160 },
+    { key: "businessType", label: "Business Type", width: 160 },
     { key: "salary", label: "Salary / Income", width: 150 },
 ];
 
@@ -426,7 +428,9 @@ export default function AllBatchInfoPage() {
                     courseStatus: student.courseStatus || "",
                     currentlyDoing: normalizeCurrentlyDoing(student.currentlyDoing),
                     companyName: student.companyName || "",
+                    designation: student.designation || "",
                     businessName: student.businessName || "",
+                    businessType: student.businessType || "",
                     salary: student.salary ? student.salary.toString() : ""
                 };
             }
@@ -672,7 +676,9 @@ export default function AllBatchInfoPage() {
                 courseStatus: (row.courseStatus || "") as StudentBatchInfo['courseStatus'],
                 currentlyDoing: (row.currentlyDoing || "") as StudentBatchInfo['currentlyDoing'],
                 companyName: row.companyName || "",
+                designation: row.designation || "",
                 businessName: row.businessName || "",
+                businessType: row.businessType || "",
                 salary: Number(row.salary) || 0
             }));
 
@@ -768,7 +774,9 @@ export default function AllBatchInfoPage() {
                         courseStatus: (updatedStatus || "") as StudentBatchInfo['courseStatus'],
                         currentlyDoing: (row.currentlyDoing || "") as StudentBatchInfo['currentlyDoing'],
                         companyName: row.companyName || "",
+                        designation: row.designation || "",
                         businessName: row.businessName || "",
+                        businessType: row.businessType || "",
                         salary: Number(row.salary) || 0
                     };
                 });
@@ -937,7 +945,9 @@ export default function AllBatchInfoPage() {
                                 ["Course Status", detailStudent.courseStatus],
                                 ["Currently Doing", currentlyDoingLabel(detailStudent.currentlyDoing)],
                                 ["Company", detailStudent.companyName],
+                                ["Designation", detailStudent.designation],
                                 ["Business", detailStudent.businessName],
+                                ["Business Type", detailStudent.businessType],
                                 ["Salary", detailStudent.salary ? `৳ ${detailStudent.salary.toLocaleString()}` : undefined],
                             ] as [string, string | number | undefined][]).map(([label, val]) =>
                                 val ? (
@@ -1136,12 +1146,14 @@ export default function AllBatchInfoPage() {
                                     <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Job</th>
                                     <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Business</th>
                                     <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Unemployed</th>
+                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Other</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {batchWiseData.length === 0 ? (
                                     <tr>
-                                        <td colSpan={isAdmin ? 12 : 11} className="px-6 py-8 text-center text-gray-500 italic">
+                                        <td colSpan={isAdmin ? 14 : 13} className="px-6 py-8 text-center text-gray-500 italic">
                                             No batch data has been added yet. Add a batch to see breakdown.
                                         </td>
                                     </tr>
@@ -1178,6 +1190,8 @@ export default function AllBatchInfoPage() {
                                             <td className="px-3 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
                                             <td className="px-3 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
                                             <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.unemployed}</td>
+                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.other}</td>
                                         </tr>
                                     ))
                                 )}
@@ -1365,7 +1379,9 @@ export default function AllBatchInfoPage() {
                                     <th className="px-4 py-3 font-medium border border-[#2d5278]">Status</th>
                                     <th className="px-4 py-3 font-medium border border-[#2d5278]">Currently</th>
                                     <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Company</th>
+                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Designation</th>
                                     <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Business</th>
+                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Business Type</th>
                                     <th className="px-4 py-3 font-medium border border-[#2d5278]">Salary</th>
                                     <th className="px-4 py-3 font-medium border border-[#2d5278] w-20">Details</th>
                                 </tr>
@@ -1373,7 +1389,7 @@ export default function AllBatchInfoPage() {
                             <tbody>
                                 {searchResults.length === 0 ? (
                                     <tr>
-                                        <td colSpan={24} className="px-6 py-12 text-center text-gray-500">
+                                        <td colSpan={26} className="px-6 py-12 text-center text-gray-500">
                                             <NoSymbolIcon className="w-10 h-10 text-gray-300 mx-auto mb-2" />
                                             <p>No students found.</p>
                                         </td>
@@ -1453,11 +1469,14 @@ export default function AllBatchInfoPage() {
                                             <td className="px-4 py-3 text-sm border-b border-gray-200">
                                                 <span className={`px-2 py-1 rounded text-xs font-semibold ${student.currentlyDoing === 'Job' ? 'bg-cyan-100/50 text-cyan-700' :
                                                     student.currentlyDoing === 'Business' ? 'bg-purple-100/50 text-purple-700' :
-                                                        isStudyingFurther(student.currentlyDoing) ? 'bg-slate-100 text-slate-600' : 'text-gray-500'
+                                                        isStudyingFurther(student.currentlyDoing) ? 'bg-slate-100 text-slate-600' :
+                                                            student.currentlyDoing === 'Unemployed' ? 'bg-amber-100/50 text-amber-700' : 'text-gray-500'
                                                     }`}>{currentlyDoingLabel(student.currentlyDoing) || "-"}</span>
                                             </td>
                                             <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.companyName || "-"}</td>
+                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.designation || "-"}</td>
                                             <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.businessName || "-"}</td>
+                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.businessType || "-"}</td>
                                             <td className="px-4 py-3 text-sm text-emerald-700 font-medium border-b border-gray-200">
                                                 {student.salary ? `৳ ${student.salary.toLocaleString()}` : "-"}
                                             </td>
@@ -1781,9 +1800,7 @@ export default function AllBatchInfoPage() {
                                                                 className="w-full p-2 bg-transparent text-sm focus:bg-blue-50 focus:ring-1 focus:ring-blue-400 outline-none text-[#1f2937]"
                                                             >
                                                                 <option value=""></option>
-                                                                <option value="Job">Job</option>
-                                                                <option value="Business">Business</option>
-                                                                <option value="StudyingFurther">Studying Further</option>
+                                                                {CURRENTLY_DOING_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                                                             </select>
                                                         ) : col === "salary" ? (
                                                             <input

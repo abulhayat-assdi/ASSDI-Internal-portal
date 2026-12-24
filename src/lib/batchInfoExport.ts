@@ -37,6 +37,8 @@ export interface BatchSummary extends BatchDates {
     job: number;
     business: number;
     furtherStudy: number;
+    unemployed: number;
+    other: number;
     income: number;
 }
 
@@ -60,7 +62,7 @@ export function summarizeBatches(batchNames: string[], students: BatchStudent[],
         const dates = datesByBatch.get(name);
         byName.set(name, {
             name, status: "", startDate: dates?.startDate ?? null, endDate: dates?.endDate ?? null,
-            total: 0, running: 0, completed: 0, incomplete: 0, expelled: 0, job: 0, business: 0, furtherStudy: 0, income: 0,
+            total: 0, running: 0, completed: 0, incomplete: 0, expelled: 0, job: 0, business: 0, furtherStudy: 0, unemployed: 0, other: 0, income: 0,
         });
     }
     for (const s of students) {
@@ -77,6 +79,8 @@ export function summarizeBatches(batchNames: string[], students: BatchStudent[],
         if (doing === "Job") b.job += 1;
         else if (doing === "Business") b.business += 1;
         else if (doing === "StudyingFurther") b.furtherStudy += 1;
+        else if (doing === "Unemployed") b.unemployed += 1;
+        else if (doing === "Other") b.other += 1;
         b.income += Number(s.salary) || 0;
     }
     return [...byName.values()].sort((a, b) => compare(a.name, b.name));
@@ -125,6 +129,8 @@ const SUMMARY_COLUMNS: { key: keyof BatchSummary; label: string; width: number; 
     { key: "job", label: "Job", width: 11 },
     { key: "business", label: "Business", width: 11 },
     { key: "furtherStudy", label: "Studying Further", width: 12 },
+    { key: "unemployed", label: "Unemployed", width: 13 },
+    { key: "other", label: "Other", width: 11 },
     { key: "income", label: "Students Earning / Month", width: 19 },
 ];
 
@@ -202,6 +208,8 @@ function addSingleBatchSummary(sheet: Worksheet, input: BatchExportInput, b: Bat
             ["Employed / Job", b.job],
             ["Doing Business", b.business],
             ["Studying Further", b.furtherStudy],
+            ["Unemployed", b.unemployed],
+            ["Other", b.other],
             ["Students Earning / Month", b.income, { format: MONEY_FORMAT }],
         ]],
     ];

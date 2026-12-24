@@ -14,7 +14,9 @@ export interface BatchStudent {
     courseStatus: string;
     currentlyDoing?: string;
     companyName?: string;
+    designation?: string;
     businessName?: string;
+    businessType?: string;
     salary: number;
     /** When the student's English name was confirmed; null = still to ask. */
     nameConfirmedAt?: string | null;

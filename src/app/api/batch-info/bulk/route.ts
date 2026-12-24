@@ -172,6 +172,10 @@ export async function POST(req: NextRequest) {
                     currentlyDoing: mapCurrentlyDoing(s.currentlyDoing as string),
                     companyName: String(s.companyName || ""),
                     businessName: String(s.businessName || ""),
+                    // Left alone when absent, so a page opened before these
+                    // columns existed can't wipe them on save.
+                    designation: s.designation === undefined ? undefined : String(s.designation || ""),
+                    businessType: s.businessType === undefined ? undefined : String(s.businessType || ""),
                     salary: Number(s.salary) || 0,
                     batchType: batchType === "Completed" ? BatchType.Completed : BatchType.Running,
                     isPublic: (s.isPublic as boolean) ?? true,

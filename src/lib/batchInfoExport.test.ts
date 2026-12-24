@@ -61,7 +61,7 @@ describe("batch info Excel export", () => {
         expect(sheet.getCell("F5").value).toBe(0);
         expect(sheet.getCell("A5").border.left?.style).toBe("thin");
         expect(sheet.getCell("A4").font.bold).toBe(true);
-        expect([sheet.getCell("A8").value, sheet.getCell("E8").value, sheet.getCell("M8").value]).toEqual(["Total", 3, 20000]);
+        expect([sheet.getCell("A8").value, sheet.getCell("E8").value, sheet.getCell("O8").value]).toEqual(["Total", 3, 20000]);
     });
 
     it("gives a single batch its own report with dates on both sheets", async () => {

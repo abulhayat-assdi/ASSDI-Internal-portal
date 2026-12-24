@@ -18,7 +18,9 @@ export interface BatchStudent {
     courseStatus?: "Running" | "Completed" | "Incomplete" | "Expelled";
     currentlyDoing?: string;
     companyName?: string;
+    designation?: string;
     businessName?: string;
+    businessType?: string;
     salary?: number;
     photo?: string;
     batchType?: "Running" | "Completed";

@@ -12,7 +12,7 @@ export const SHEET_COLUMNS = [
     "email", "nidBirthNo", "fatherName", "motherName", "permanentAddress",
     "guardianName", "guardianPhone", "guardianEmail", "lastInstitute", "latestDegree", "gpaResult",
     "currentDistrict", "homeDistrict", "tShirtSize", "courseGoal",
-    "courseStatus", "currentlyDoing", "companyName", "businessName", "salary",
+    "courseStatus", "currentlyDoing", "companyName", "designation", "businessName", "businessType", "salary",
 ] as const;
 
 export type SheetColumn = (typeof SHEET_COLUMNS)[number];
@@ -45,7 +45,9 @@ export const SHEET_LABELS: Record<SheetColumn, string> = {
     courseStatus: "Course Status",
     currentlyDoing: "Currently Doing",
     companyName: "Company Name",
+    designation: "Designation",
     businessName: "Business Name",
+    businessType: "Business Type",
     salary: "Salary / Income",
 };
 
@@ -78,6 +80,7 @@ const ALIASES: Record<string, SheetColumn | "__batch"> = {
     status: "courseStatus", coursestatus: "courseStatus",
     currently: "currentlyDoing", currentlydoing: "currentlyDoing", occupation: "currentlyDoing",
     company: "companyName",
+    পদবি: "designation",
     business: "businessName",
     salary: "salary", income: "salary", salaryincome: "salary",
 };

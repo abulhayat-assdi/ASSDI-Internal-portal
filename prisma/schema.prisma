@@ -78,7 +78,10 @@ enum CurrentlyDoing {
   Job
   Business
   StudyingFurther
+  // Legacy; shown as Studying Further. Not "unemployed" — that is Unemployed.
   Nothing
+  Unemployed
+  Other
 }
 
 enum StudentCategory {
@@ -818,7 +821,9 @@ model BatchStudent {
   courseStatus         CourseStatus     @default(Running) @map("course_status")
   currentlyDoing       CurrentlyDoing?  @map("currently_doing")
   companyName          String           @default("") @map("company_name")
+  designation          String           @default("")
   businessName         String           @default("") @map("business_name")
+  businessType         String           @default("") @map("business_type")
   salary               Float            @default(0)
   photo                String?
   batchType            BatchType        @default(Running) @map("batch_type")

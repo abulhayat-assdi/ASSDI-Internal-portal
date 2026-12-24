@@ -100,6 +100,9 @@ describe("cleanSheetValue", () => {
         expect(cleanSheetValue("category", "alim")).toBe("Alim");
         expect(cleanSheetValue("courseStatus", "completed")).toBe("Completed");
         expect(cleanSheetValue("currentlyDoing", "Studying Further")).toBe("StudyingFurther");
+        expect(cleanSheetValue("currentlyDoing", "Unemployed")).toBe("Unemployed");
+        expect(cleanSheetValue("currentlyDoing", "বেকার আছি")).toBe("Unemployed");
+        expect(cleanSheetValue("currentlyDoing", "অন্যান্য")).toBe("Other");
         expect(cleanSheetValue("bloodGroup", "b +ve")).toBe("B+");
         expect(cleanSheetValue("bloodGroup", "O Negative")).toBe("O-");
     });
