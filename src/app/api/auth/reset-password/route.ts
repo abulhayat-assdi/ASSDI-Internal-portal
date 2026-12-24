@@ -108,18 +108,21 @@ export async function POST(req: NextRequest) {
             const delivered = await sendMail({
                 courseName,
                 to: [user.email],
-                subject: `Reset Your ${courseName} Password`,
+                // Worded as a plain, specific message: urgent English "reset your
+                // password" mail with only a button is what phishing looks like,
+                // and Gmail was filing it under Spam. The address is shown in
+                // full so the reader (and the filter) can see where it goes.
+                subject: `${courseName} পোর্টাল: পাসওয়ার্ড পরিবর্তনের লিংক`,
                 html: renderEmail({
                     courseName,
-                    heading: 'Password Reset Request',
+                    heading: 'পাসওয়ার্ড পরিবর্তন',
                     bodyHtml: [
-                        `<p style="margin:0 0 12px;">Hello ${escapeHtml(user.displayName)},</p>`,
-                        `<p style="margin:0 0 12px;">We received a request to reset your ${escapeHtml(courseName)} (Internal Portal) password.</p>`,
-                        `<p style="margin:0 0 12px;">Click the button below to set a new password. This link expires in <strong>${TOKEN_EXPIRY_HOURS} hours</strong>.</p>`,
+                        `<p style="margin:0 0 12px;">আসসালামু আলাইকুম ${escapeHtml(user.displayName)},</p>`,
+                        `<p style="margin:0 0 12px;">${escapeHtml(courseName)} পোর্টালের লগইন পেজ থেকে আপনার অ্যাকাউন্টের (${escapeHtml(user.email)}) পাসওয়ার্ড পরিবর্তনের অনুরোধ করা হয়েছে।</p>`,
+                        `<p style="margin:0 0 12px;">নতুন পাসওয়ার্ড দিতে নিচের লিংকটি খুলুন। লিংকটি ${TOKEN_EXPIRY_HOURS} ঘণ্টা কাজ করবে এবং একবারই ব্যবহার করা যাবে।</p>`,
+                        `<p style="margin:0 0 12px;word-break:break-all;"><a href="${resetUrl}">${resetUrl}</a></p>`,
                     ].join(''),
-                    ctaLabel: 'Reset Password',
-                    ctaUrl: resetUrl,
-                    footerNote: "If you didn't request this, you can safely ignore this email.",
+                    footerNote: 'আপনি অনুরোধ না করে থাকলে কিছু করার দরকার নেই, পাসওয়ার্ড আগেরটাই থাকবে।',
                 }),
             });
             // No SMTP credentials configured — same outcome as a send failure,

@@ -164,12 +164,7 @@ export default function StudentLoginForm({ brand }: { brand: CourseBranding }) {
         setIsSubmitting(true);
         try {
             await sendPasswordReset(email);
-            setSuccessMessage("Password reset email sent! Please check your inbox.");
-            setTimeout(() => {
-                setShowForgotPassword(false);
-                setSuccessMessage("");
-                setPassword("");
-            }, 5000);
+            setSuccessMessage("পাসওয়ার্ড পরিবর্তনের মেইল পাঠানো হয়েছে। ইনবক্সে না পেলে Spam ফোল্ডার দেখুন। Spam-এ থাকলে \"Report not spam\" চাপুন। মেইল একদমই না এলে ইমেইল ঠিকানাটি ঠিক আছে কি না দেখুন।");
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : "Failed to send reset email.";
             setAuthError(errorMessage);

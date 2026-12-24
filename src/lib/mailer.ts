@@ -44,7 +44,9 @@ export function fromAddress(courseName: string): string {
     const preferred = `"${courseName}" <${smtpUser}>`;
     const configured = process.env.SMTP_FROM;
     if (!configured) return preferred;
-    if (process.env.SMTP_HOST?.includes('gmail.com') && smtpUser && !configured.includes(smtpUser)) {
+    // No SMTP_HOST means getTransporter() falls back to Gmail, so the rule applies then too.
+    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+    if (host.includes('gmail.com') && smtpUser && !configured.toLowerCase().includes(smtpUser.toLowerCase())) {
         return preferred;
     }
     return configured;
@@ -100,6 +102,34 @@ export function renderEmail({
 </div>`;
 }
 
+/**
+ * Plain-text copy of a mail. HTML-only messages score worse with spam filters,
+ * so every mail carries one. Link targets are kept, since the text has no buttons.
+ */
+export function htmlToPlainText(html: string): string {
+    return html
+        .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
+        .replace(/\s*\n\s*/g, ' ')
+        .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_match, href: string, label: string) => {
+            const text = label.replace(/<[^>]+>/g, '').trim();
+            return !text || text === href ? href : `${text}: ${href}`;
+        })
+        .replace(/<li[^>]*>/gi, '- ')
+        .replace(/<br\s*\/?>|<\/(li|tr)>/gi, '\n')
+        .replace(/<\/(p|div|h[1-6]|ul|ol|table|blockquote)>|<hr[^>]*>/gi, '\n\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&')
+        .replace(/[ \t]+/g, ' ')
+        .replace(/ ?\n ?/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 interface SendOptions {
     courseName: string;
     subject: string;
@@ -130,6 +160,9 @@ export async function sendMail({ courseName, subject, html, to, bcc, attachments
         bcc: bcc?.length ? bcc : undefined,
         subject,
         html,
+        text: htmlToPlainText(html),
+        // Marks it as system mail, so out-of-office replies are not sent back.
+        headers: { 'Auto-Submitted': 'auto-generated' },
         ...(attachments?.length ? { attachments } : {}),
     });
     return true;

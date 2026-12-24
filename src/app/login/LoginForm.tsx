@@ -84,12 +84,8 @@ function LoginForm({ brand }: { brand: CourseBranding }) {
 
         try {
             await sendPasswordReset(resetEmail);
-            setSuccessMessage("Password reset email sent! Check your inbox.");
+            setSuccessMessage("পাসওয়ার্ড পরিবর্তনের মেইল পাঠানো হয়েছে। ইনবক্সে না পেলে Spam ফোল্ডার দেখুন। Spam-এ থাকলে \"Report not spam\" চাপুন। মেইল একদমই না এলে ইমেইল ঠিকানাটি ঠিক আছে কি না দেখুন।");
             setResetEmail("");
-            setTimeout(() => {
-                setShowForgotPassword(false);
-                setSuccessMessage("");
-            }, 3000);
         } catch (err) {
             const errorMessage = err instanceof Error ? err.message : "Failed to send reset email. Please try again.";
             setError(errorMessage);
@@ -243,6 +239,7 @@ function LoginForm({ brand }: { brand: CourseBranding }) {
                                     setShowForgotPassword(false);
                                     setError("");
                                     setResetEmail("");
+                                    setSuccessMessage("");
                                 }}
                                 className="w-full text-sm text-[#6b7280] hover:text-[#1f2937] transition-colors"
                             >
