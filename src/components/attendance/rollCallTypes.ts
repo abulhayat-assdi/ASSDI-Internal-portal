@@ -6,6 +6,7 @@ export interface RollCallStudent {
     roll: string;
     name: string;
     courseStatus?: string | null;
+    photo?: string | null;
 }
 
 export interface RollCallTeacher {

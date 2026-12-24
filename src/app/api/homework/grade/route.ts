@@ -5,6 +5,7 @@ import { logHomeworkActivity } from "@/lib/homeworkLog";
 import { canGradeAssignment, submissionAccess } from "@/lib/homeworkAccess";
 import { formatMarks, isGraded, MAX_FEEDBACK_LENGTH, parseMarks } from "@/lib/homeworkGrading";
 import { notifyStudentOfHomeworkReturned } from "@/lib/notifications";
+import { removeStudentNotifications } from "@/lib/studentNotifications";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -101,9 +102,18 @@ export async function PATCH(req: NextRequest) {
                 });
             }
 
-            // Mail only on the first return, not on every later edit.
-            if (action === "return" && !sub.returnedAt) {
+            // The student no longer sees the grade, so its notification goes too.
+            if (action === "unreturn") await removeStudentNotifications(tx, courseId, `homework-return:${sub.id}`);
+
+            // Told on the first return, and again when a grade they can see changes
+            // (that one without a second mail).
+            const firstReturn = action === "return" && !sub.returnedAt;
+            if (firstReturn || (action !== "unreturn" && sub.returnedAt && gradeChanged)) {
                 notices.push({
+                    submissionId: sub.id,
+                    updated: !firstReturn,
+                    feedback: updated.feedback,
+                    teacherName: user.displayName,
                     courseId,
                     batchName: sub.studentBatchName,
                     roll: sub.studentRoll,
@@ -163,6 +173,9 @@ export async function POST(req: NextRequest) {
             });
             for (const s of ready) {
                 notices.push({
+                    submissionId: s.id,
+                    feedback: s.feedback,
+                    teacherName: s.gradedByName || user.displayName,
                     courseId,
                     batchName: s.studentBatchName,
                     roll: s.studentRoll,

@@ -2,6 +2,8 @@
 // homeworkService — All Firebase calls replaced with API calls
 // ============================================================
 
+import { uploadForm, errorMessage, UploadNetworkError } from "@/lib/uploads/client";
+
 export interface HomeworkFile {
     url: string;
     storagePath: string;
@@ -182,15 +184,22 @@ export const getAllSubmissions = async (): Promise<HomeworkSubmission[]> => {
     return res.json();
 };
 
+/** Retried when the connection drops: the server recognises a repeat and returns the first submission. */
 export const submitHomework = async (data: Omit<HomeworkSubmission, "id" | "submittedAt">): Promise<string> => {
-    const res = await fetch("/api/homework", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || "Failed to submit homework.");
-    return result.id;
+    const body = JSON.stringify(data);
+    for (let attempt = 1; ; attempt++) {
+        const res = await fetch("/api/homework", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+        }).catch(() => null);
+        if (res?.ok) return (await res.json()).id;
+        if (res && ![502, 503, 504].includes(res.status)) {
+            throw new HomeworkApiError(await errorMessage(res, "Failed to submit homework."), undefined, res.status);
+        }
+        if (attempt >= 4) throw new UploadNetworkError();
+        await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+    }
 };
 
 export const deleteSubmission = async (id: string, filePaths: string[]): Promise<void> => {
@@ -204,57 +213,29 @@ export const deleteSubmission = async (id: string, filePaths: string[]): Promise
 
 // ─── File Upload ────────────────────────────────────────────
 
-/**
- * Upload a homework file via the storage API.
- * Uses XHR so we can track progress.
- * The session cookie is sent automatically (same-origin).
- */
-export const uploadHomeworkFile = (
+/** Files already on the server, so submitting again after a failure doesn't send them twice. */
+const uploadedFiles = new WeakMap<File, HomeworkFile>();
+
+/** Upload one homework file. Large files go in pieces and survive a dropped connection. */
+export const uploadHomeworkFile = async (
     file: File,
-    onProgress?: (progress: number) => void
+    onProgress?: (fraction: number) => void,
+    onReconnecting?: (waiting: boolean) => void
 ): Promise<HomeworkFile> => {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("category", "homework");
+    const done = uploadedFiles.get(file);
+    if (done) return done;
 
-        xhr.upload.addEventListener("progress", (e) => {
-            if (e.lengthComputable && onProgress) {
-                onProgress(Math.round((e.loaded / e.total) * 100));
-            }
-        });
-
-        xhr.addEventListener("load", () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
-                try {
-                    const response = JSON.parse(xhr.responseText);
-                    resolve({ 
-                        url: response.fileUrl, 
-                        storagePath: response.storagePath, 
-                        fileName: file.name, 
-                        size: file.size 
-                    });
-                } catch {
-                    reject(new Error("Failed to parse upload response"));
-                }
-            } else {
-                // The API answers { error }; show that message, not the raw JSON.
-                let message = "Upload failed";
-                try {
-                    message = JSON.parse(xhr.responseText)?.error || message;
-                } catch {
-                    message = xhr.responseText || message;
-                }
-                reject(new Error(`${file.name}: ${message}`));
-            }
-        });
-
-        xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
-        xhr.open("POST", "/api/storage/upload");
-        // Cookie is sent automatically — no Authorization header needed
-        xhr.send(formData);
-    });
+    const form = new FormData();
+    form.append("file", file);
+    form.append("category", "homework");
+    const res = await uploadForm("/api/storage/upload", form, { onProgress, onReconnecting, retryFinal: true });
+    if (!res.ok) {
+        throw new HomeworkApiError(`${file.name}: ${await errorMessage(res, "Upload failed")}`, undefined, res.status);
+    }
+    const data = await res.json();
+    const uploaded = { url: data.fileUrl, storagePath: data.storagePath, fileName: file.name, size: file.size };
+    uploadedFiles.set(file, uploaded);
+    return uploaded;
 };
 
 // ─── Backward-compat aliases ─────────────────────────────────
@@ -301,7 +282,7 @@ export const deleteHomeworkAssignment = deleteAssignment;
 
 /** Update an assignment */
 export class HomeworkApiError extends Error {
-    constructor(message: string, public data?: Record<string, unknown>) {
+    constructor(message: string, public data?: Record<string, unknown>, public status?: number) {
         super(message);
     }
 }
@@ -371,15 +352,20 @@ export const getHomeworkFileViewLink = async (submissionId: string, fileIndex: n
     return jsonOrThrow(res, "Could not prepare the file for viewing.");
 };
 
-/** Upload multiple homework files sequentially */
+/** Upload multiple homework files one after another; progress is 0–100 over all of them. */
 export const uploadMultipleHomeworkFiles = async (
     files: File[],
-    onProgress?: (fileIndex: number, progress: number) => void
+    onProgress?: (percent: number) => void,
+    onReconnecting?: (waiting: boolean) => void
 ): Promise<HomeworkFile[]> => {
+    const total = files.reduce((sum, f) => sum + f.size, 0) || 1;
     const results: HomeworkFile[] = [];
-    for (let i = 0; i < files.length; i++) {
-        const result = await uploadHomeworkFile(files[i], (p) => onProgress?.(i, p));
-        results.push(result);
+    let before = 0;
+    for (const file of files) {
+        const report = (fraction: number) => onProgress?.(Math.round(((before + fraction * file.size) / total) * 100));
+        results.push(await uploadHomeworkFile(file, report, onReconnecting));
+        before += file.size;
+        report(0);
     }
     return results;
 };

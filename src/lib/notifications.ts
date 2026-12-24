@@ -1,11 +1,15 @@
 import { withCourseContext } from './db';
 import { isFeatureEnabled } from './features';
 import { formatDeadline } from './homeworkDeadline';
+import { formatMarks } from './homeworkGrading';
 import { isMailConfigured, paragraphs, renderEmail, sendBulkMail, sendMail } from './mailer';
+import { pushStudentNotification } from './studentNotifications';
 
 /**
- * Email notifications for things students would otherwise only discover by
- * logging in — a new notice, a new homework assignment.
+ * Notifications for things students would otherwise only discover by looking —
+ * a new notice, a new homework assignment. Each one goes to the bell in the
+ * student portal (see ./studentNotifications), and by email when the course
+ * has email notifications on.
  *
  * Every entry point here is fire-and-forget: the notice or assignment has
  * already been saved by the time we get called, and a mail server that is
@@ -140,7 +144,12 @@ export function dispatchInBackground(label: string, run: () => Promise<DispatchR
         });
 }
 
+/** Batches for the in-portal notification; no batch or "all" means every running one. */
+const inAppBatches = (batchName?: string | null) =>
+    ({ batchNames: batchName && batchName !== 'all' ? [batchName] : ('all' as const) });
+
 export function notifyStudentsOfNotice(notice: {
+    id: string;
     courseId: string;
     /** Target batch, or "all"/null for every student in the course. */
     batchName?: string | null;
@@ -148,6 +157,13 @@ export function notifyStudentsOfNotice(notice: {
     description: string;
     priority?: string | null;
 }): void {
+    pushStudentNotification(notice.courseId, inAppBatches(notice.batchName), {
+        type: 'notice',
+        title: `নোটিশ: ${notice.title}`,
+        lines: [notice.description],
+        href: '/student-dashboard',
+        refKey: `notice:${notice.id}`,
+    });
     dispatchInBackground(`notice "${notice.title}"`, () =>
         dispatch(notice.courseId, notice.batchName ?? null, (course) => ({
             subject:
@@ -167,13 +183,27 @@ export function notifyStudentsOfNotice(notice: {
 }
 
 export function notifyStudentsOfAssignment(assignment: {
+    id: string;
     courseId: string;
     title: string;
     batchName: string | null;
     deadlineDate?: string | null;
     deadlineTime?: string | null;
     teacherName?: string | null;
+    totalMarks?: number | null;
 }): void {
+    pushStudentNotification(assignment.courseId, inAppBatches(assignment.batchName), {
+        type: 'homework',
+        title: `নতুন হোমওয়ার্ক: ${assignment.title}`,
+        lines: [
+            assignment.teacherName && `শিক্ষক: ${assignment.teacherName}`,
+            assignment.deadlineDate &&
+                `জমা দেওয়ার শেষ সময়: ${formatDeadline(assignment.deadlineDate, assignment.deadlineTime)}`,
+            !!assignment.totalMarks && `মোট মার্কস: ${formatMarks(assignment.totalMarks)}`,
+        ],
+        href: '/student-dashboard/homework',
+        refKey: `homework:${assignment.id}`,
+    });
     dispatchInBackground(`assignment "${assignment.title}"`, () =>
         dispatch(assignment.courseId, assignment.batchName, (course) => ({
             subject: `নতুন হোমওয়ার্ক: ${assignment.title}`,
@@ -197,13 +227,25 @@ export function notifyStudentsOfAssignment(assignment: {
     );
 }
 
+const quizBatches = (names: string[]) => (names.length && !names.includes('all') ? names : ('all' as const));
+
 export function notifyStudentsOfQuiz(quiz: {
+    id: string;
     courseId: string;
     title: string;
     batchName: string | null;
+    /** The batches it is really for, when there are several (the email goes to everyone then). */
+    batchNames: string[];
     scheduleEnd?: string | null;
     teacherName?: string | null;
 }): void {
+    pushStudentNotification(quiz.courseId, { batchNames: quizBatches(quiz.batchNames) }, {
+        type: 'quiz',
+        title: `নতুন কুইজ: ${quiz.title}`,
+        lines: [quiz.teacherName && `শিক্ষক: ${quiz.teacherName}`],
+        href: '/student-dashboard/quiz',
+        refKey: `quiz:${quiz.id}`,
+    });
     dispatchInBackground(`quiz "${quiz.title}"`, () =>
         dispatch(quiz.courseId, quiz.batchName, (course) => ({
             subject: `নতুন কুইজ: ${quiz.title}`,
@@ -232,10 +274,18 @@ export function notifyStudentsOfQuiz(quiz: {
  * notifyStudentsOfResults) rather than firing on every attempt submission.
  */
 export function notifyStudentsOfQuizResults(released: {
+    quizId: string;
     courseId: string;
     batchName: string | null;
+    batchNames: string[];
     quizTitle: string;
 }): void {
+    pushStudentNotification(released.courseId, { batchNames: quizBatches(released.batchNames) }, {
+        type: 'result',
+        title: `কুইজের ফলাফল প্রকাশিত: ${released.quizTitle}`,
+        href: '/student-dashboard/quiz',
+        refKey: `quiz-result:${released.quizId}`,
+    });
     dispatchInBackground(`quiz results for "${released.quizTitle}"`, () =>
         dispatch(released.courseId, released.batchName, (course) => ({
             subject: `ফলাফল প্রকাশিত: ${released.quizTitle}`,
@@ -272,6 +322,7 @@ async function studentEmail(courseId: string, batchName: string, roll: string): 
 }
 
 export function notifyStudentOfLeaveDecision(decision: {
+    id: string;
     courseId: string;
     batchName: string;
     roll: string;
@@ -285,6 +336,17 @@ export function notifyStudentOfLeaveDecision(decision: {
     if (decision.status === 'PENDING') return;
 
     const approved = decision.status === 'APPROVED';
+
+    pushStudentNotification(decision.courseId, decision, {
+        type: 'leave',
+        title: approved ? 'আপনার ছুটির আবেদন মঞ্জুর হয়েছে' : 'আপনার ছুটির আবেদন মঞ্জুর হয়নি',
+        lines: [
+            `ছুটির সময়: ${decision.startDate} — ${decision.endDate}`,
+            decision.reviewNote && `মন্তব্য: ${decision.reviewNote}`,
+        ],
+        href: '/student-dashboard/leave',
+        refKey: `leave:${decision.id}`,
+    });
 
     dispatchInBackground(`leave ${decision.status} for ${decision.batchName}/${decision.roll}`, async () => {
         if (!isMailConfigured()) return { skipped: 'not-configured' as const };
@@ -330,6 +392,8 @@ export function notifyStudentOfLeaveDecision(decision: {
 }
 
 export function notifyStudentOfAttendanceCorrection(decision: {
+    /** The roll call it is about: the notification opens that session. */
+    sessionId: string;
     courseId: string;
     batchName: string;
     roll: string;
@@ -341,6 +405,19 @@ export function notifyStudentOfAttendanceCorrection(decision: {
     reviewNote?: string | null;
 }): void {
     const { approved } = decision;
+
+    pushStudentNotification(decision.courseId, decision, {
+        type: 'attendance',
+        title: approved ? 'হাজিরা সংশোধনের আবেদন মঞ্জুর হয়েছে' : 'হাজিরা সংশোধনের আবেদন নাকচ হয়েছে',
+        lines: [
+            decision.date,
+            approved && `এই সেশনের হাজিরা এখন "${decision.appliedLabel}"।`,
+            decision.reviewNote && `মন্তব্য: ${decision.reviewNote}`,
+            !approved && 'কারণটি দেখে প্রয়োজন হলে আবার আবেদন করতে পারবেন।',
+        ],
+        href: `/student-dashboard/attendance?session=${encodeURIComponent(decision.sessionId)}`,
+        refKey: `attendance:${decision.sessionId}`,
+    });
 
     dispatchInBackground(
         `attendance correction ${approved ? 'approved' : 'rejected'} for ${decision.batchName}/${decision.roll}`,
@@ -374,6 +451,7 @@ export function notifyStudentOfAttendanceCorrection(decision: {
                                 ? `এই দিনের হাজিরা এখন "${decision.appliedLabel}" হিসেবে ধরা হয়েছে।`
                                 : 'এই দিনের হাজিরা আগের মতোই আছে।',
                             decision.reviewNote ? `মন্তব্য: ${decision.reviewNote}` : null,
+                            approved ? null : 'প্রয়োজন হলে পোর্টাল থেকে আবার আবেদন করতে পারবেন।',
                         ]
                             .filter(Boolean)
                             .join('\n')
@@ -399,6 +477,11 @@ export function notifyStudentsOfResults(published: {
     batchName: string;
     examName?: string | null;
 }): void {
+    pushStudentNotification(published.courseId, { batchNames: [published.batchName] }, {
+        type: 'result',
+        title: published.examName ? `ফলাফল প্রকাশিত: ${published.examName}` : 'আপনার পরীক্ষার ফলাফল প্রকাশিত হয়েছে',
+        href: '/student-dashboard/results',
+    });
     dispatchInBackground(`results for ${published.batchName}`, () =>
         dispatch(published.courseId, published.batchName, (course) => ({
             subject: published.examName
@@ -424,8 +507,13 @@ export function notifyStudentsOfResults(published: {
     );
 }
 
-/** Teacher returned a graded homework: tell that one student. */
+/** Teacher returned a graded homework, or changed a grade the student already sees. */
 export function notifyStudentOfHomeworkReturned(returned: {
+    submissionId: string;
+    feedback: string | null;
+    teacherName: string;
+    /** A later edit: shown under the bell only, no second email. */
+    updated?: boolean;
     courseId: string;
     batchName: string;
     roll: string;
@@ -434,6 +522,22 @@ export function notifyStudentOfHomeworkReturned(returned: {
     marks: number | null;
     totalMarks: number | null;
 }): void {
+    const hasMarks = returned.marks !== null && !!returned.totalMarks;
+    pushStudentNotification(returned.courseId, returned, {
+        type: 'marks',
+        title: returned.updated
+            ? `মার্কস/ফিডব্যাক আপডেট হয়েছে: ${returned.homeworkTitle}`
+            : `হোমওয়ার্ক চেক করা হয়েছে: ${returned.homeworkTitle}`,
+        lines: [
+            hasMarks && `আপনি পেয়েছেন: ${formatMarks(returned.marks)} / ${formatMarks(returned.totalMarks)}`,
+            returned.feedback && `ফিডব্যাক: ${returned.feedback}`,
+            `শিক্ষক: ${returned.teacherName}`,
+        ],
+        href: `/student-dashboard/homework?submission=${encodeURIComponent(returned.submissionId)}`,
+        refKey: `homework-return:${returned.submissionId}`,
+    });
+    if (returned.updated) return;
+
     dispatchInBackground(`homework returned to ${returned.batchName}/${returned.roll}`, async () => {
         if (!isMailConfigured()) return { skipped: 'not-configured' as const };
 
@@ -515,6 +619,12 @@ export async function sendLibraryMailToStudent(message: {
 
 /** Fire-and-forget wrapper for request handlers. */
 export function notifyStudentOfLibraryUpdate(message: Parameters<typeof sendLibraryMailToStudent>[0]): void {
+    pushStudentNotification(message.courseId, message, {
+        type: 'library',
+        title: message.heading,
+        lines: message.lines,
+        href: '/student-dashboard/library',
+    });
     dispatchInBackground(`library "${message.heading}" for ${message.batchName}/${message.roll}`, () =>
         sendLibraryMailToStudent(message)
     );

@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
         }
         if (deployRateLimited(user.id)) return errorJson(RATE_LIMITED, 429);
 
-        const formData = await readFormData(req);
+        const formData = await readFormData(req, user.id);
         if (!formData) return errorJson(UPLOAD_INCOMPLETE, 400);
 
         const rawSubdomain = normalizeSubdomain((formData.get("subdomain") as string | null) ?? "");

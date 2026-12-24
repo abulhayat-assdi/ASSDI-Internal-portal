@@ -8,6 +8,7 @@ import { insist } from "@/lib/incubation/domain";
 import { acceptsStudentEntries, isProgramLocked, lockedMessage } from "@/lib/incubation/lifecycle";
 import { failure } from "@/lib/incubation/http";
 import { verifyFileSignature } from "@/lib/uploadGuard";
+import { readUploadForm } from "@/lib/uploads/server";
 export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   let written: string | undefined;
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
     const a = await getSessionUser(req);
     insist(a?.courseId, "Unauthorized", 401);
     const actor = a as Actor;
-    const form = await req.formData(),
+    const form = await readUploadForm(req, actor.id),
       file = form.get("file"),
       programId = String(form.get("programId") || ""),
       teamId = String(form.get("teamId") || "") || null;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import {
     subscribeToAllChatThreads,
     subscribeToChatMessages,
@@ -125,10 +126,7 @@ export default function ContactManagementPage() {
                 fd.append("category", "chat_files");
                 fd.append("path", selectedThread.studentUid);
                 if (!user) throw new Error("Not authenticated");
-                const res = await fetch("/api/storage/upload", {
-                    method: "POST",
-                    body: fd,
-                });
+                const res = await uploadForm("/api/storage/upload", fd, { retryFinal: true });
                 if (!res.ok) throw new Error("Upload failed");
                 const data = await res.json();
                 attachments.push({ url: `/api/file?path=${encodeURIComponent(data.storagePath)}`, name: file.name, path: data.storagePath, size: file.size, type: file.type });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { badRequest } from "@/lib/noticeBoard/server/errors";
 import { errorResponse, requireBoardSession } from "@/lib/noticeBoard/server/http";
 import { saveAttachmentFile } from "@/lib/noticeBoard/server/storage";
+import { readUploadForm } from "@/lib/uploads/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
     try {
         const user = await requireBoardSession(req, "manage");
-        const form = await req.formData().catch(() => null);
+        const form = await readUploadForm(req, user.id).catch(() => null);
         const file = form?.get("file");
         if (!(file instanceof File)) throw badRequest("No file was received.");
         const attachment = await saveAttachmentFile(user.courseId, file);

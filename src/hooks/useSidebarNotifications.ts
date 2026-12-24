@@ -66,12 +66,16 @@ export function useSidebarNotifications() {
         fetchCounts();
 
         // Re-fetch periodically every 30 seconds (chat needs fresher badges; other pages use 5min window)
-        const interval = setInterval(fetchCounts, 30 * 1000);
+        // — but not for a tab in the background; it catches up when shown again.
+        const fetchIfVisible = () => { if (!document.hidden) void fetchCounts(); };
+        const interval = setInterval(fetchIfVisible, 30 * 1000);
+        document.addEventListener("visibilitychange", fetchIfVisible);
         // A page that just cleared something asks for fresh badges right away.
         window.addEventListener("sidebar-counts-changed", fetchCounts);
         return () => {
             isMounted = false;
             window.removeEventListener("sidebar-counts-changed", fetchCounts);
+            document.removeEventListener("visibilitychange", fetchIfVisible);
             clearInterval(interval);
         };
     }, [userProfile, loading, trigger]);

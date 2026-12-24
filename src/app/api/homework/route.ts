@@ -190,6 +190,24 @@ export async function POST(req: NextRequest) {
         }
 
         const submission = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+            // The browser resends this when the connection drops before the
+            // answer arrives. Same files (their stored names are unique), or
+            // the same text within a few minutes, is that same submission.
+            if (submissionData.storagePath || submissionData.textContent) {
+                const repeat = await tx.homeworkSubmission.findFirst({
+                    where: {
+                        courseId,
+                        deletedAt: null,
+                        studentUid: submissionData.studentUid,
+                        assignmentId: submissionData.assignmentId,
+                        storagePath: submissionData.storagePath,
+                        textContent: submissionData.textContent,
+                        ...(submissionData.storagePath ? {} : { submittedAt: { gte: new Date(Date.now() - 5 * 60 * 1000) } }),
+                    },
+                });
+                if (repeat) return repeat;
+            }
+
             const created = await tx.homeworkSubmission.create({ data: submissionData });
             await logActivity(tx, {
                 courseId,

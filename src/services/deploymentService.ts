@@ -2,6 +2,8 @@
 // deploymentService.ts — Client-side fetch helpers
 // ============================================================
 
+import { UploadNetworkError, uploadForm } from "@/lib/uploads/client";
+
 export interface Deployment {
     id: string;
     userId: string;
@@ -123,40 +125,23 @@ export interface UploadResult {
 }
 
 /**
- * Uploads with XMLHttpRequest rather than fetch so the form can show real
- * upload progress — on a slow connection a 20MB ZIP used to sit on
- * "Deploying..." for minutes with no sign of life.
+ * Uploads in resumable pieces with real progress — on a slow connection a
+ * 20MB ZIP used to sit on "Deploying..." and then fail.
  */
-function uploadWithProgress(
+async function uploadWithProgress(
     method: "POST" | "PUT",
     url: string,
     formData: FormData,
     onProgress?: (fraction: number) => void
 ): Promise<UploadResult> {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open(method, url);
-        xhr.timeout = 10 * 60 * 1000;
-        xhr.upload.onprogress = (e) => {
-            if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-        };
-        xhr.onload = () => {
-            const data = parseBody(xhr.responseText);
-            if (xhr.status >= 200 && xhr.status < 300 && data?.deployment) {
-                resolve(data as unknown as UploadResult);
-                return;
-            }
-            const serverMsg = typeof data?.error === "string" ? data.error : null;
-            reject(new Error(serverMsg ?? messageForStatus(xhr.status, "ডিপ্লয় হয়নি। আবার চেষ্টা করুন।")));
-        };
-        xhr.onerror = () => reject(new DeployNetworkError(
-            "আপলোডের সময় ইন্টারনেট সংযোগ কেটে গেছে। ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
-        ));
-        xhr.ontimeout = () => reject(new DeployNetworkError(
-            "আপলোড অনেক সময় নিয়েছে (timeout)। ফাইল ছোট করুন বা দ্রুত ইন্টারনেট ব্যবহার করে আবার চেষ্টা করুন।"
-        ));
-        xhr.send(formData);
+    const res = await uploadForm(url, formData, { method, onProgress }).catch((error) => {
+        if (error instanceof UploadNetworkError) throw new DeployNetworkError(error.message);
+        throw error;
     });
+    const data = parseBody(await res.text());
+    if (res.ok && data?.deployment) return data as unknown as UploadResult;
+    const serverMsg = typeof data?.error === "string" ? data.error : null;
+    throw new Error(serverMsg ?? messageForStatus(res.status, "ডিপ্লয় হয়নি। আবার চেষ্টা করুন।"));
 }
 
 export function deployProject(formData: FormData, onProgress?: (fraction: number) => void): Promise<UploadResult> {

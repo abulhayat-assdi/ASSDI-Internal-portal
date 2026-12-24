@@ -209,6 +209,34 @@ describe("All Batch Info save", () => {
         expect(res.status).toBe(400);
         expect((await prisma.batchStudent.findUniqueOrThrow({ where: { id: ali.id } })).roll).toBe("2");
     });
+
+    it("never lets a new batch overwrite an existing one", async () => {
+        const { POST } = await import("@/app/api/batch-info/bulk/route");
+        session = admin;
+        const add = (batchName: string) => POST(req("/api/batch-info/bulk", "POST", {
+            batchName, batchType: "Running", isNew: true, students: [{ roll: "50", name: "New\u0000 Student" }, { roll: "51", name: "Other" }],
+        }));
+        const refused = await add(` ${BATCH.toLowerCase()} `);
+        expect(refused.status).toBe(409);
+        expect((await refused.json()).error).toContain(BATCH);
+        expect(await prisma.batchStudent.count({ where: { batchName: BATCH } })).toBe(2);
+
+        expect((await add(" B-02 ")).status).toBe(200);
+        const rows = await prisma.batchStudent.findMany({ where: { batchName: "B-02" }, orderBy: { roll: "asc" } });
+        expect(rows.map((r) => r.name)).toEqual(["New Student", "Other"]);
+    });
+});
+
+describe("homework submit", () => {
+    it("treats a resent request as the same submission", async () => {
+        const { POST } = await import("@/app/api/homework/route");
+        session = { id: ali.userId, role: "student", courseId: COURSE, displayName: "Ali", email: "x@t.local", studentBatchName: BATCH, studentRoll: "2" };
+        const send = async (storagePath: string) =>
+            (await (await POST(req("/api/homework", "POST", { teacherName: "T", subject: "S", storagePath, files: [{ storagePath }] }))).json()).id;
+        const first = await send("uploads/homework/u/1_a.pdf");
+        expect(await send("uploads/homework/u/1_a.pdf")).toBe(first);
+        expect(await send("uploads/homework/u/2_b.pdf")).not.toBe(first);
+    });
 });
 
 describe("batch form Approve all", () => {

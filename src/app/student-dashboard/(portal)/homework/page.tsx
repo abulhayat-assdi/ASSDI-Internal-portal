@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import {
     uploadMultipleHomeworkFiles,
@@ -10,7 +11,8 @@ import {
     HomeworkSubmission,
     UploadedFile,
     getActiveHomeworkAssignmentsForStudent,
-    HomeworkAssignment
+    HomeworkAssignment,
+    HomeworkApiError
 } from "@/services/homeworkService";
 import { formatDeadline } from "@/lib/homeworkDeadline";
 import { formatMarks } from "@/lib/homeworkGrading";
@@ -39,6 +41,7 @@ export default function HomeworkSubmissionPage() {
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
     const [isDragging, setIsDragging] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
+    const [reconnecting, setReconnecting] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitSuccess, setSubmitSuccess] = useState(false);
     const [submitError, setSubmitError] = useState("");
@@ -101,6 +104,13 @@ export default function HomeworkSubmissionPage() {
             fetchHistory();
         }
     }, [user, userProfile, authLoading, isClient]);
+
+    // A notification links here with the submission it is about: scroll to it.
+    const linkedSubmission = useSearchParams().get("submission");
+    useEffect(() => {
+        if (loadingHistory || !linkedSubmission) return;
+        document.getElementById(`submission-${linkedSubmission}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, [loadingHistory, linkedSubmission]);
 
     // When teacher changes, reset assignment selection
     useEffect(() => {
@@ -217,20 +227,15 @@ export default function HomeworkSubmissionPage() {
                 try {
                     uploadedFiles = await uploadMultipleHomeworkFiles(
                         selectedFiles,
-                        (idx, progress) => setUploadProgress(progress)
+                        setUploadProgress,
+                        setReconnecting
                     );
                 } catch (uploadErr) {
                     const msg = uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
-                    // Handle common upload errors with Bangla messages
-                    if (msg.includes("401") || msg.includes("Unauthorized")) {
-                        setSubmitError("Session expired. Please log out and log in again.");
-                    } else if (msg.includes("403") || msg.includes("Forbidden")) {
-                        setSubmitError("Upload permission denied. Please refresh and try again.");
-                    } else if (msg.includes("413") || msg.includes("too large")) {
-                        setSubmitError(`ফাইল সাইজ বেশি বড়। ${MAX_TOTAL_SIZE_MB}MB-এর মধ্যে রাখুন।`);
-                    } else {
-                        setSubmitError(`File upload failed: ${msg}`);
-                    }
+                    // By status, not by searching the text: a file called
+                    // "IMG_401.jpg" used to be reported as an expired session.
+                    const status = uploadErr instanceof HomeworkApiError ? uploadErr.status : undefined;
+                    setSubmitError(status === 401 ? "Session expired. Please log out and log in again." : msg);
                     return;
                 }
             }
@@ -264,14 +269,16 @@ export default function HomeworkSubmissionPage() {
         } catch (err) {
             console.error("Homework submission error:", err);
             const msg = err instanceof Error ? err.message : String(err);
-            if (msg.includes("401") || msg.includes("Unauthorized")) {
+            const status = err instanceof HomeworkApiError ? err.status : undefined;
+            if (status === 401) {
                 setSubmitError("Session expired. Please log out and log in again.");
-            } else if (msg.includes("500") || msg.includes("Internal")) {
+            } else if (status && status >= 500) {
                 setSubmitError("Server error. Please try again in a moment.");
             } else {
-                setSubmitError(`Failed to submit: ${msg}`);
+                setSubmitError(msg);
             }
         } finally {
+            setReconnecting(false);
             setIsSubmitting(false);
             setUploadProgress(0);
         }
@@ -491,7 +498,7 @@ export default function HomeworkSubmissionPage() {
                                 )}
 
                                 {/* Upload Progress Bar */}
-                                {isSubmitting && selectedFiles.length > 0 && uploadProgress > 0 && (
+                                {isSubmitting && selectedFiles.length > 0 && (
                                     <div className="mt-3">
                                         <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
                                             <span>Uploading {selectedFiles.length} file{selectedFiles.length > 1 ? "s" : ""}...</span>
@@ -503,6 +510,11 @@ export default function HomeworkSubmissionPage() {
                                                 style={{ width: `${uploadProgress}%` }}
                                             ></div>
                                         </div>
+                                        <p className={`mt-1.5 text-xs ${reconnecting ? "font-semibold text-amber-600" : "text-gray-400"}`} aria-live="polite">
+                                            {reconnecting
+                                                ? "ইন্টারনেট দুর্বল — আবার চেষ্টা করা হচ্ছে, পেজটি বন্ধ করবেন না।"
+                                                : "আপলোড শেষ না হওয়া পর্যন্ত পেজটি খোলা রাখুন।"}
+                                        </p>
                                     </div>
                                 )}
                             </div>
@@ -590,7 +602,8 @@ export default function HomeworkSubmissionPage() {
                                     return (
                                         <div
                                             key={hw.id}
-                                            className="p-4 bg-gray-50 rounded-xl border border-gray-100 hover:border-emerald-200 hover:bg-emerald-50/30 transition-all duration-200"
+                                            id={`submission-${hw.id}`}
+                                            className={`p-4 bg-gray-50 rounded-xl border ${hw.id === linkedSubmission ? "border-emerald-400 ring-2 ring-emerald-200" : "border-gray-100"} hover:border-emerald-200 hover:bg-emerald-50/30 transition-all duration-200`}
                                         >
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="flex-1 min-w-0">

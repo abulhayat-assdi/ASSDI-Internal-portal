@@ -143,6 +143,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (data.isActive === true && !wasActive) {
             const batchNames = updated.batchNames as string[];
             notifyStudentsOfQuiz({
+                id: updated.id,
+                batchNames,
                 courseId,
                 title: updated.title,
                 batchName: batchNames.length === 1 ? batchNames[0] : "all",

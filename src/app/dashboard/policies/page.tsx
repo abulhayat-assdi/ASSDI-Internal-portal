@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import Card, { CardBody } from "@/components/ui/Card";
 import { formatDateShort } from "@/lib/utils";
 import { useConfirm } from "@/contexts/ConfirmContext";
@@ -23,7 +24,7 @@ async function uploadPdfFile(file: File, subPath: string): Promise<string> {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("path", subPath);
-    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    const res = await uploadForm("/api/upload", formData, { retryFinal: true });
     if (!res.ok) throw new Error("File upload failed");
     const data = await res.json();
     return data.url as string;

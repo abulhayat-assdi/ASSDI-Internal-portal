@@ -286,6 +286,7 @@ model Course {
   fieldTracks              FieldTrack[]
   fieldTrackPositions      FieldTrackPosition[]
   emailLogs                EmailLog[]
+  studentNotifications     StudentNotification[]
 
   @@index([slug])
   @@index([status])
@@ -633,6 +634,7 @@ model User {
   activeSession       ActiveSession?
   deployments         Deployment[]
   loginEvents         LoginEvent[]
+  studentNotifications StudentNotification[]
 
   @@unique([courseId, email])
   @@index([email])
@@ -1251,6 +1253,31 @@ model BatchTimelineTemplate {
 
   @@unique([courseId, name])
   @@map("batch_timeline_templates")
+}
+
+/// What a student sees under the bell in their portal. One row per student;
+/// written by src/lib/studentNotifications.ts.
+model StudentNotification {
+  id        String    @id @default(uuid())
+  courseId  String    @map("course_id")
+  userId    String    @map("user_id")
+  type      String
+  title     String
+  body      String    @default("")
+  /// Page inside the portal it opens.
+  href      String?
+  /// What it is about, e.g. "homework-return:<submissionId>". A second event
+  /// about the same thing replaces the unread one instead of piling up.
+  refKey    String?   @map("ref_key")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([courseId, refKey])
+  @@map("student_notifications")
 }
 
 model StudentNotice {

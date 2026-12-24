@@ -2,6 +2,8 @@
 // moduleResourceService — All Firebase calls replaced with API calls
 // ============================================================
 
+import { uploadForm, errorMessage } from "@/lib/uploads/client";
+
 export type ResourceType = "Presentation" | "Notes" | "Assignment" | "Practice" | "Other";
 
 export interface ModuleResource {
@@ -29,48 +31,29 @@ export interface ModuleResource {
  * Upload a file to local storage via API.
  * Session cookie is sent automatically — no Firebase ID token needed.
  */
-export const uploadModuleResourceFile = (
+export const uploadModuleResourceFile = async (
     file: File,
     moduleTitle: string,
     onProgress?: (progress: number) => void
 ): Promise<{ fileUrl: string; storagePath: string; fileSize: string; fileType: string }> => {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("category", "resource");
-        formData.append("path", moduleTitle.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 50));
+    const form = new FormData();
+    form.append("file", file);
+    form.append("category", "resource");
+    form.append("path", moduleTitle.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 50));
 
-        xhr.upload.addEventListener("progress", (event) => {
-            if (event.lengthComputable && onProgress) {
-                onProgress(Math.round((event.loaded / event.total) * 100));
-            }
-        });
-
-        xhr.addEventListener("load", () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
-                try {
-                    const response = JSON.parse(xhr.responseText);
-                    const ext = file.name.split(".").pop()?.toLowerCase() || "other";
-                    const fileType = ["pdf", "pptx", "ppt", "docx", "doc"].includes(ext) ? ext
-                        : ["jpg", "jpeg", "png", "gif", "webp"].includes(ext) ? "image"
-                        : "other";
-                    const kb = file.size / 1024;
-                    const fileSize = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
-                    resolve({ fileUrl: response.fileUrl, storagePath: response.storagePath, fileSize, fileType });
-                } catch {
-                    reject(new Error("Failed to parse upload response"));
-                }
-            } else {
-                reject(new Error(xhr.responseText || "Upload failed"));
-            }
-        });
-
-        xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
-        xhr.open("POST", "/api/storage/upload");
-        // Cookie sent automatically — no auth header needed
-        xhr.send(formData);
+    const res = await uploadForm("/api/storage/upload", form, {
+        onProgress: (f) => onProgress?.(Math.round(f * 100)),
+        retryFinal: true,
     });
+    if (!res.ok) throw new Error(await errorMessage(res, "Upload failed"));
+    const data = await res.json();
+    const ext = file.name.split(".").pop()?.toLowerCase() || "other";
+    const fileType = ["pdf", "pptx", "ppt", "docx", "doc"].includes(ext) ? ext
+        : ["jpg", "jpeg", "png", "gif", "webp"].includes(ext) ? "image"
+        : "other";
+    const kb = file.size / 1024;
+    const fileSize = kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
+    return { fileUrl: data.fileUrl, storagePath: data.storagePath, fileSize, fileType };
 };
 
 export const addModuleResource = async (data: Omit<ModuleResource, "id">): Promise<string> => {

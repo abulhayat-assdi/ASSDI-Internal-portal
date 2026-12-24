@@ -97,11 +97,11 @@ export function truncateText(text: string, maxLength: number): string {
  * Get initials from name for avatar
  */
 export function getInitials(name: string): string {
-    const parts = name.split(" ");
+    const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
         return (parts[0][0] + parts[1][0]).toUpperCase();
     }
-    return name.substring(0, 2).toUpperCase();
+    return parts[0].substring(0, 2).toUpperCase();
 }
 
 /**

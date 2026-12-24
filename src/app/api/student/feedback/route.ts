@@ -10,6 +10,7 @@ import {
     type StoredFeedbackAttachment,
 } from "@/lib/feedbackFiles";
 import { FeedbackFileError, removeFeedbackFiles, saveFeedbackFiles } from "@/lib/feedbackStorage";
+import { readUploadForm } from "@/lib/uploads/server";
 import { HOUR, limitFromEnv, rateLimitByIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
         let body: Record<string, any>;
         let files: File[] = [];
         if (req.headers.get("content-type")?.startsWith("multipart/form-data")) {
-            const form = await req.formData();
+            const form = await readUploadForm(req, user.id);
             files = form.getAll("files").filter((f): f is File => f instanceof File);
             body = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string"));
         } else {

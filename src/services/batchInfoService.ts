@@ -157,16 +157,21 @@ export const saveBatchInfo = async (
     batchName: string,
     students: BatchStudent[],
     batchType: "Running" | "Completed",
-    completedAt?: Date | string
+    completedAt?: Date | string,
+    /** true when adding a new batch: refused if a batch with this name already has students */
+    isNew = false
 ): Promise<void> => {
     const res = await fetch("/api/batch-info/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ batchName, students, batchType, completedAt }),
+        body: JSON.stringify({ batchName, students, batchType, completedAt, isNew }),
+    }).catch(() => {
+        throw new Error("সার্ভারের সাথে সংযোগ কেটে গেছে। ব্যাচটি সেভ হয়ে গিয়ে থাকতে পারে — পেজ রিফ্রেশ করে দেখে নিন, না থাকলে আবার সেভ করুন।");
     });
     if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to save batch data.");
+        // A proxy error page is HTML, not JSON.
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || `সার্ভার এই মুহূর্তে সাড়া দিচ্ছে না (${res.status})। একটু পরে আবার চেষ্টা করুন।`);
     }
 };
 

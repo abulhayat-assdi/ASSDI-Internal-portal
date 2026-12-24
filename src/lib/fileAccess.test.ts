@@ -88,3 +88,19 @@ describe("isPublicStoredPath", () => {
         expect(isPublicStoredPath("homework/u1/images/secret.png")).toBe(false);
     });
 });
+
+describe("student profile photos", () => {
+    const photo = "student-photos/course/student-1/a.jpg";
+    const actor = (id: string, role: string, courseId = "course") => ({ id, role, courseId, email: "x@test.local", displayName: "X" });
+
+    it("are readable by the student and the staff of their course only", async () => {
+        await expect(authorizeFileRead(photo, null)).resolves.toMatchObject({ allowed: false, status: 401 });
+        for (const ok of [actor("student-1", "student"), actor("t", "teacher"), actor("a", "admin")]) {
+            await expect(authorizeFileRead(photo, ok)).resolves.toMatchObject({ allowed: true, isPublic: false });
+        }
+        for (const no of [actor("student-2", "student"), actor("t", "teacher", "other"), actor("a", "admin", "other")]) {
+            await expect(authorizeFileRead(photo, no)).resolves.toMatchObject({ allowed: false, status: 403 });
+            await expect(authorizeFileDelete(photo, no)).resolves.toMatchObject({ allowed: false, status: 403 });
+        }
+    });
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import { motion, AnimatePresence } from "framer-motion";
 import { Upload, FileCheck, AlertCircle, Loader2, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -61,10 +62,7 @@ export default function HomeworkUpload() {
         setUploadProgress((prev) => (prev < 90 ? prev + 5 : prev));
       }, 500);
 
-      const response = await fetch("/api/homework/upload", {
-        method: "POST",
-        body: formData,
-      });
+      const response = await uploadForm("/api/homework/upload", formData);
 
       clearInterval(progressInterval);
       setUploadProgress(100);

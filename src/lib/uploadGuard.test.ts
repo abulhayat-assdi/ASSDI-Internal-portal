@@ -84,6 +84,18 @@ describe("verifyHomeworkFile", () => {
         expect(verifyHomeworkFile(page("<!-- note -->\n<p>Tom's page -- done</p>"), "a.html")).toBeNull();
     });
 
+    it("accepts ordinary landing-page code that only resembles SQL", () => {
+        const ok = [
+            `<a href="#">Home</a><a href='#contact'>Contact</a>`,
+            `<div style="color: var(--main)" data-c="#fff"></div>`,
+            `<script>getComputedStyle(b).getPropertyValue("--main"); await sleep(500);</script>`,
+            `<style>body{font-family:"Inter" /* default */}</style>`,
+        ];
+        for (const c of ok) expect(verifyHomeworkFile(page(c), "a.html"), c).toBeNull();
+        expect(verifyHomeworkFile(page("\nadmin' -- x"), "a.html")).toMatch(/SQL/);
+        expect(verifyHomeworkFile(page("\nadmin' #\n"), "a.html")).toMatch(/SQL/);
+    });
+
     it("accepts a real svg and rejects non-svg content under .svg", () => {
         expect(verifyHomeworkFile(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'), "a.svg")).toBeNull();
         expect(verifyHomeworkFile(Buffer.from("just text"), "a.svg")).toMatch(/do not match/);

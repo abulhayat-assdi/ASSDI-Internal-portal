@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import {
     ATTENDANCE_LABELS,
@@ -120,6 +121,17 @@ export default function StudentAttendancePage() {
         Promise.all([loadAttendance(), loadRequests()]).finally(() => setLoading(false));
     }, [loadAttendance, loadRequests]);
 
+    // A notification links here with the session it is about: open it and scroll to it.
+    const linkedSession = useSearchParams().get("session");
+    useEffect(() => {
+        if (loading || !linkedSession) return;
+        setFormOpen(false);
+        setSelected(linkedSession);
+        requestAnimationFrame(() =>
+            document.getElementById(`session-${linkedSession}`)?.scrollIntoView({ behavior: "smooth", block: "center" })
+        );
+    }, [loading, linkedSession]);
+
     const entries = useMemo(() => (Array.isArray(data?.entries) ? data!.entries : []), [data]);
     const days = useMemo(() => groupByDay(entries), [entries]);
     const topics = useMemo(() => topicSummary(entries), [entries]);
@@ -131,7 +143,13 @@ export default function StudentAttendancePage() {
     const { tally, threshold } = data;
     const field = data.field ?? { trips: 0, minutes: 0, list: [] };
     const below = tally.percentage !== null && tally.percentage < threshold;
-    const pendingBySession = new Set(requests.filter((r) => r.status === "PENDING").map((r) => r.sessionId));
+    // Requests come newest first, so the first one seen for a session is its latest.
+    const latestBySession = new Map<string, CorrectionRequest>();
+    for (const r of requests) if (!latestBySession.has(r.sessionId)) latestBySession.set(r.sessionId, r);
+    const entryBySession = new Map(entries.map((e) => [e.sessionId, e]));
+    /** Rejected, nothing newer about that session, and the batch is still running. */
+    const canReapply = (r: CorrectionRequest) =>
+        canApply && r.status === "REJECTED" && latestBySession.get(r.sessionId)?.id === r.id && entryBySession.has(r.sessionId);
     const showField = data.leavePortal || field.trips > 0 || tally.field > 0;
     const hasPractice = split.PRACTICE.counted + split.PRACTICE.excused > 0;
 
@@ -142,10 +160,24 @@ export default function StudentAttendancePage() {
         setSelected((cur) => (cur === e.sessionId ? null : e.sessionId));
     };
 
-    const openForm = () => {
-        // No preset: the student has to say which status the session should be.
-        setRequestedStatus("");
+    const openForm = (e: Entry) => {
+        // No preset on a first request: the student has to say which status the
+        // session should be. Applying again starts from what was asked before.
+        const last = latestBySession.get(e.sessionId);
+        const again = last?.status === "REJECTED" ? last : null;
+        setRequestedStatus(again && correctionOptions(e.status).includes(again.requestedStatus) ? again.requestedStatus : "");
+        setReason(again?.reason ?? "");
         setFormOpen(true);
+    };
+
+    const reapply = (r: CorrectionRequest) => {
+        const entry = entryBySession.get(r.sessionId);
+        if (!entry) return;
+        setSelected(r.sessionId);
+        openForm(entry);
+        requestAnimationFrame(() =>
+            document.getElementById(`session-${r.sessionId}`)?.scrollIntoView({ behavior: "smooth", block: "center" })
+        );
     };
 
     const submit = async (e: Entry) => {
@@ -327,9 +359,11 @@ export default function StudentAttendancePage() {
                                 <ul className="divide-y divide-slate-100">
                                     {day.sessions.map((e) => {
                                         const isSelected = selected === e.sessionId;
-                                        const hasPending = pendingBySession.has(e.sessionId);
+                                        const latest = latestBySession.get(e.sessionId);
+                                        const hasPending = latest?.status === "PENDING";
+                                        const rejected = latest?.status === "REJECTED" ? latest : null;
                                         return (
-                                            <li key={e.sessionId}>
+                                            <li key={e.sessionId} id={`session-${e.sessionId}`}>
                                                 <button
                                                     type="button"
                                                     onClick={() => selectSession(e)}
@@ -352,6 +386,11 @@ export default function StudentAttendancePage() {
                                                             আবেদন অপেক্ষমাণ
                                                         </span>
                                                     )}
+                                                    {rejected && (
+                                                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700">
+                                                            আবেদন নাকচ
+                                                        </span>
+                                                    )}
                                                     <span
                                                         className={`text-xs font-medium px-2.5 py-1 rounded-full ${STATUS_BADGE[e.status]}`}
                                                     >
@@ -361,17 +400,27 @@ export default function StudentAttendancePage() {
 
                                                 {isSelected && (
                                                     <div className="px-4 pb-4 bg-slate-50">
-                                                        {hasPending ? (
+                                                        {rejected && (
+                                                            <div className="mb-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-800">
+                                                                <p className="font-semibold">আপনার আগের আবেদনটি নাকচ হয়েছে।</p>
+                                                                <p className="mt-0.5 break-words">
+                                                                    {rejected.reviewNote
+                                                                        ? `অ্যাডমিনের মন্তব্য: ${rejected.reviewNote}`
+                                                                        : "কোনো মন্তব্য দেওয়া হয়নি।"}
+                                                                </p>
+                                                            </div>
+                                                        )}
+                                                        {!canApply ? null : hasPending ? (
                                                             <p className="text-sm text-slate-500">
                                                                 এই সেশনের জন্য আপনার একটি আবেদন অ্যাডমিনের অনুমোদনের অপেক্ষায় আছে।
                                                             </p>
                                                         ) : !formOpen ? (
                                                             <button
                                                                 type="button"
-                                                                onClick={openForm}
+                                                                onClick={() => openForm(e)}
                                                                 className="text-sm px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 font-medium"
                                                             >
-                                                                ✏️ এই সেশনের সংশোধনের আবেদন
+                                                                {rejected ? "🔁 আবার আবেদন করুন" : "✏️ এই সেশনের সংশোধনের আবেদন"}
                                                             </button>
                                                         ) : (
                                                             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
@@ -477,7 +526,20 @@ export default function StudentAttendancePage() {
                                     )}
                                     <p className="text-xs text-slate-500 mt-1 break-words">{r.reason}</p>
                                     {r.reviewNote && (
-                                        <p className="text-xs text-slate-500 mt-1">অ্যাডমিনের মন্তব্য: {r.reviewNote}</p>
+                                        <p
+                                            className={`text-xs mt-1 break-words ${r.status === "REJECTED" ? "font-medium text-red-700" : "text-slate-500"}`}
+                                        >
+                                            অ্যাডমিনের মন্তব্য: {r.reviewNote}
+                                        </p>
+                                    )}
+                                    {canReapply(r) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => reapply(r)}
+                                            className="mt-2 min-h-10 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+                                        >
+                                            🔁 আবার আবেদন করুন
+                                        </button>
                                     )}
                                 </div>
                                 <span

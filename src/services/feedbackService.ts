@@ -3,6 +3,7 @@
 // ============================================================
 
 import type { FeedbackAttachment } from "@/lib/feedbackFiles";
+import { uploadForm } from "@/lib/uploads/client";
 
 export type FeedbackCategory = "CourseContent" | "Teacher" | "Facilities" | "Administration" | "Other";
 
@@ -165,7 +166,7 @@ export const submitFeedback = async (
     form.set("rating", String(rating));
     if (formId) form.set("formId", formId);
     files.forEach((f) => form.append("files", f));
-    const res = await fetch("/api/student/feedback", { method: "POST", body: form });
+    const res = await uploadForm("/api/student/feedback", form);
     if (!res.ok) {
         const data = await res.json().catch(() => null);
         throw new Error(data?.error || "Failed to submit feedback.");

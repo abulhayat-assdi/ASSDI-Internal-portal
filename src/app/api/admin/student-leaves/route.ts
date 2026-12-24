@@ -175,6 +175,7 @@ export async function PATCH(req: Request) {
         // The student asked and is waiting on the answer — tell them, without
         // making the reviewer wait on the mail server.
         notifyStudentOfLeaveDecision({
+            id: updatedLeaveRequest.id,
             courseId,
             batchName: updatedLeaveRequest.studentBatchName,
             roll: updatedLeaveRequest.studentRoll,
