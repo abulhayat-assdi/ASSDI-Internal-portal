@@ -186,6 +186,35 @@ const GRID_COLUMN_META: { key: string; label: string; width: number }[] = [
     { key: "salary", label: "Salary / Income", width: 150 },
 ];
 
+// Student table shown for a selected batch. The widths are fixed (table-fixed),
+// because Photo–Phone stay frozen at offsets that must equal the real widths.
+const STUDENT_TABLE_COLUMNS: { label: string; width: number; frozen?: string; left?: boolean }[] = [
+    { label: "Photo", width: 72, frozen: "md:left-0" },
+    { label: "Roll", width: 72, frozen: "md:left-[72px]" },
+    { label: "Name", width: 200, frozen: "md:left-[144px]", left: true },
+    { label: "Phone", width: 136, frozen: "md:left-[344px] md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.3)]" },
+    { label: "Date of Birth", width: 128 },
+    { label: "Educational Degree", width: 180 },
+    { label: "Category", width: 108 },
+    { label: "Blood Group", width: 100 },
+    { label: "Address", width: 240, left: true },
+    { label: "Email", width: 250 },
+    { label: "NID / Birth No", width: 200 },
+    { label: "Father Name", width: 180 },
+    { label: "Mother Name", width: 180 },
+    { label: "T-Shirt Size", width: 100 },
+    { label: "Current District", width: 130 },
+    { label: "Status", width: 120 },
+    { label: "Currently", width: 150 },
+    { label: "Company", width: 220 },
+    { label: "Designation", width: 190 },
+    { label: "Business", width: 190 },
+    { label: "Business Type", width: 180 },
+    { label: "Salary", width: 120 },
+    { label: "Details", width: 100 },
+];
+const STUDENT_TABLE_WIDTH = STUDENT_TABLE_COLUMNS.reduce((sum, c) => sum + c.width, 0);
+
 const FROZEN_GRID_KEYS = ["__row", "roll", "name"];
 const MIN_GRID_COL_WIDTH = 56;
 
@@ -855,7 +884,7 @@ export default function AllBatchInfoPage() {
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
+        <div className="p-6 max-w-[1600px] mx-auto space-y-8 animate-in fade-in duration-500">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                     <div className="w-1 h-10 bg-[#059669] rounded-full"></div>
@@ -1276,21 +1305,21 @@ export default function AllBatchInfoPage() {
                     <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                             <thead>
-                                <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Batch No.</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Batch Status</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_START_DATE_LABEL}</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">{BATCH_END_DATE_LABEL}</th>
-                                    {isAdmin && <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Dates</th>}
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Total Students</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Completed</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Incomplete</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Expelled</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Job</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Business</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Unemployed</th>
-                                    <th className="px-3 py-3 font-medium text-center border border-[#2d5278]">Other</th>
+                                <tr className="bg-[#1e3a5f] text-white text-[11px] uppercase leading-tight">
+                                    <th className="px-3 py-3 font-medium border border-[#2d5278]">Batch No.</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Batch Status</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">{BATCH_START_DATE_LABEL}</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">{BATCH_END_DATE_LABEL}</th>
+                                    {isAdmin && <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Dates</th>}
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Total Students</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Completed</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Incomplete</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Expelled</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Job</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Business</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Studying Further</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Unemployed</th>
+                                    <th className="px-1.5 py-3 font-medium text-center border border-[#2d5278]">Other</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1309,32 +1338,32 @@ export default function AllBatchInfoPage() {
                                             <td className="px-3 py-3 whitespace-nowrap border-b border-gray-200 border-r">
                                                 <div className="font-semibold text-gray-900">{batch.name}</div>
                                             </td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center border-b border-gray-200">
                                                 {batch.status ? (
                                                     <span className={`px-2 py-1 rounded text-xs font-semibold ${batch.status === "Running" ? "bg-blue-50 text-blue-700" : "bg-emerald-50 text-emerald-700"}`}>{batch.status}</span>
                                                 ) : "—"}
                                             </td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.startDate} /></td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.endDate} /></td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.startDate} /></td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-sm text-gray-700 font-medium border-b border-gray-200"><BatchDateText date={batch.endDate} /></td>
                                             {isAdmin && (
-                                                <td className="px-3 py-3 whitespace-nowrap text-center border-b border-gray-200">
+                                                <td className="px-1.5 py-3 whitespace-nowrap text-center border-b border-gray-200">
                                                     <button type="button" disabled={!batchDates?.has(batch.name)}
                                                         onClick={() => setDateEditorBatch(batchDates?.get(batch.name) ?? null)}
                                                         aria-label={`Edit dates for ${batch.name}`}
-                                                        className="rounded-lg border border-emerald-600/30 px-3 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-50">
-                                                        {batch.startDate || batch.endDate ? "Edit" : "Set dates"}
+                                                        className="rounded-lg border border-emerald-600/30 px-2 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-50">
+                                                        {batch.startDate || batch.endDate ? "Edit" : "Set"}
                                                     </button>
                                                 </td>
                                             )}
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.unemployed}</td>
-                                            <td className="px-3 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.other}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-gray-600 font-medium border-b border-gray-200">{batch.total}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-emerald-600 font-semibold border-b border-gray-200">{batch.completed}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-orange-600 font-semibold border-b border-gray-200">{batch.incomplete}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-red-600 font-semibold border-b border-gray-200">{batch.expelled}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-cyan-600 font-semibold border-b border-gray-200">{batch.job}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-purple-600 font-semibold border-b border-gray-200">{batch.business}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.furtherStudy}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.unemployed}</td>
+                                            <td className="px-1.5 py-3 whitespace-nowrap text-center text-slate-500 font-medium border-b border-gray-200">{batch.other}</td>
                                         </tr>
                                     ))
                                 )}
@@ -1368,39 +1397,24 @@ export default function AllBatchInfoPage() {
                             <span className="text-xs text-gray-500">Filtered by name / roll / phone</span>
                         )}
                     </div>
-                    <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-                        <table className="w-full text-left border-collapse">
+                    <div className="overflow-auto max-h-[75vh]">
+                        <table className="table-fixed border-separate border-spacing-0 [overflow-wrap:anywhere]" style={{ width: STUDENT_TABLE_WIDTH }}>
+                            <colgroup>
+                                {STUDENT_TABLE_COLUMNS.map(c => <col key={c.label} style={{ width: c.width }} />)}
+                            </colgroup>
                             <thead className="sticky top-0 z-10">
                                 <tr className="bg-[#1e3a5f] text-white text-xs uppercase tracking-wider">
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] w-16 md:sticky md:left-0 md:z-20 bg-[#1e3a5f]">Photo</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] w-20 md:sticky md:left-16 md:z-20 bg-[#1e3a5f]">Roll</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] w-40 md:sticky md:left-[144px] md:z-20 bg-[#1e3a5f]">Name</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] w-32 md:sticky md:left-[304px] md:z-20 bg-[#1e3a5f] md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.3)]">Phone</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Date of Birth</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[150px]">Educational Degree</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Category</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[100px]">Blood Group</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[200px]">Address</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[160px]">Email</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[140px]">NID / Birth No</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[140px]">Father Name</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[140px]">Mother Name</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">T-Shirt Size</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Current District</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Status</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Currently</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Company</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Designation</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Business</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] min-w-[120px]">Business Type</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278]">Salary</th>
-                                    <th className="px-4 py-3 font-medium border border-[#2d5278] w-20">Details</th>
+                                    {STUDENT_TABLE_COLUMNS.map(c => (
+                                        <th key={c.label} className={`px-3 py-3 font-medium border-b border-r border-[#2d5278] bg-[#1e3a5f] ${c.left ? "text-left" : "text-center"} ${c.frozen ? `md:sticky md:z-20 ${c.frozen}` : ""}`}>
+                                            {c.label}
+                                        </th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody>
                                 {searchResults.length === 0 ? (
                                     <tr>
-                                        <td colSpan={26} className="px-6 py-12 text-center text-gray-500">
+                                        <td colSpan={STUDENT_TABLE_COLUMNS.length} className="px-6 py-12 text-center text-gray-500">
                                             <NoSymbolIcon className="w-10 h-10 text-gray-300 mx-auto mb-2" />
                                             <p>No students found.</p>
                                         </td>
@@ -1411,7 +1425,7 @@ export default function AllBatchInfoPage() {
                                             key={student.id}
                                             className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
                                         >
-                                            <td className="px-4 py-3 border-b border-gray-200 text-center w-16 md:sticky md:left-0 md:z-[5] bg-inherit">
+                                            <td className="px-3 py-3 border-b border-gray-200 text-center md:sticky md:left-0 md:z-[5] bg-inherit">
                                                 {student.photo ? (
                                                     <span className="flex justify-center">
                                                         <ProfilePhoto
@@ -1445,22 +1459,22 @@ export default function AllBatchInfoPage() {
                                                     </button>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-900 border-b border-gray-200 w-20 md:sticky md:left-16 md:z-[5] bg-inherit">{student.roll}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-900 font-semibold border-b border-gray-200 w-40 md:sticky md:left-[144px] md:z-[5] bg-inherit">{student.name}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200 w-32 md:sticky md:left-[304px] md:z-[5] bg-inherit md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.15)]">{student.phone}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.dob || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.educationalDegree || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">
+                                            <td className="px-3 py-3 text-sm text-gray-900 border-b border-gray-200 md:sticky md:left-[72px] md:z-[5] bg-inherit text-center">{student.roll}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-900 font-semibold border-b border-gray-200 md:sticky md:left-[144px] md:z-[5] bg-inherit">{student.name}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 whitespace-nowrap tabular-nums md:sticky md:left-[344px] md:z-[5] bg-inherit md:shadow-[2px_0_6px_-2px_rgba(0,0,0,0.15)] text-center">{student.phone}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center whitespace-nowrap">{student.dob || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.educationalDegree || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">
                                                 {student.category ? (
                                                     <span className={`px-2 py-1 rounded text-xs font-semibold ${student.category === 'Alim' ? 'bg-indigo-100 text-indigo-700' : 'bg-pink-100 text-pink-700'}`}>
                                                         {student.category}
                                                     </span>
                                                 ) : "-"}
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">
                                                 <span className="font-bold text-red-600">{student.bloodGroup || "-"}</span>
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200 max-w-[200px]">
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200">
                                                 <div className="flex items-center gap-1.5">
                                                     <span className="truncate block flex-1">{student.address || "-"}</span>
                                                     {student.address && (
@@ -1477,35 +1491,35 @@ export default function AllBatchInfoPage() {
                                                     )}
                                                 </div>
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.email || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.nidBirthNo || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.fatherName || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.motherName || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.email || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.nidBirthNo || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.fatherName || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.motherName || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">
                                                 {student.tShirtSize ? <span className="px-2 py-1 rounded bg-slate-100 text-slate-600 text-xs font-semibold">{student.tShirtSize}</span> : "-"}
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.currentDistrict || "-"}</td>
-                                            <td className="px-4 py-3 text-sm border-b border-gray-200">
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.currentDistrict || "-"}</td>
+                                            <td className="px-3 py-3 text-sm border-b border-gray-200 text-center">
                                                 <span className={`px-2 py-1 rounded text-xs font-semibold ${student.courseStatus === 'Completed' ? 'bg-emerald-100/50 text-emerald-700' :
                                                     student.courseStatus === 'Incomplete' ? 'bg-orange-100/50 text-orange-700' :
                                                         student.courseStatus === 'Expelled' ? 'bg-red-100/50 text-red-700' : 'text-gray-500'
                                                     }`}>{student.courseStatus || "-"}</span>
                                             </td>
-                                            <td className="px-4 py-3 text-sm border-b border-gray-200">
+                                            <td className="px-3 py-3 text-sm border-b border-gray-200 text-center">
                                                 <span className={`px-2 py-1 rounded text-xs font-semibold ${student.currentlyDoing === 'Job' ? 'bg-cyan-100/50 text-cyan-700' :
                                                     student.currentlyDoing === 'Business' ? 'bg-purple-100/50 text-purple-700' :
                                                         isStudyingFurther(student.currentlyDoing) ? 'bg-slate-100 text-slate-600' :
                                                             student.currentlyDoing === 'Unemployed' ? 'bg-amber-100/50 text-amber-700' : 'text-gray-500'
                                                     }`}>{currentlyDoingLabel(student.currentlyDoing) || "-"}</span>
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.companyName || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.designation || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.businessName || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-gray-600 border-b border-gray-200">{student.businessType || "-"}</td>
-                                            <td className="px-4 py-3 text-sm text-emerald-700 font-medium border-b border-gray-200">
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.companyName || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.designation || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.businessName || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-gray-600 border-b border-gray-200 text-center">{student.businessType || "-"}</td>
+                                            <td className="px-3 py-3 text-sm text-emerald-700 font-medium border-b border-gray-200 text-center whitespace-nowrap">
                                                 {student.salary ? `৳ ${student.salary.toLocaleString()}` : "-"}
                                             </td>
-                                            <td className="px-4 py-3 text-sm border-b border-gray-200 text-center">
+                                            <td className="px-3 py-3 text-sm border-b border-gray-200 text-center">
                                                 <button
                                                     onClick={() => setDetailStudent(student)}
                                                     className="text-xs px-2 py-1 rounded bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors font-medium"
