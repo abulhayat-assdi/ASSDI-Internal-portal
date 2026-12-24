@@ -40,6 +40,7 @@ export type PermissionKey =
     | "admin_results"
     | "admin_leave"
     | "admin_library"
+    | "library_central"
     | "admin_notices"
     | "admin_contact"
     | "admin_resources"
@@ -97,6 +98,8 @@ export const PERMISSION_META: Record<PermissionKey, PermissionMeta> = {
     admin_results: { label: "Manage Results", path: "/dashboard/admin/manage-results", group: "admin", icon: "📝" },
     admin_leave: { label: "Student Leaves", path: "/dashboard/student-leaves", group: "admin", icon: "🏖️" },
     admin_library: { label: "Book Library", path: "/dashboard/admin/library", group: "admin", icon: "📚" },
+    // Every course's books and borrowers, not just the holder's own course: see CROSS_COURSE_PERMISSIONS.
+    library_central: { label: "Central Library (সব কোর্স)", path: "/dashboard/admin/library-central", group: "admin", icon: "🏛️" },
     admin_attendance: { label: "Attendance Report", path: "/dashboard/admin/attendance-report", group: "admin", icon: "📈" },
     admin_teacher_class_report: { label: "Teacher Class Report", path: "/dashboard/admin/teacher-class-report", group: "admin", icon: "🧑‍🏫" },
     admin_routine: { label: "Update Routine", path: "/dashboard/manage-routine", group: "admin", icon: "📆" },
@@ -177,6 +180,31 @@ export const PERMISSION_GROUPS: { key: PermissionGroup; label: string }[] = [
 ];
 
 export const ALL_PERMISSION_KEYS = Object.keys(PERMISSION_META) as PermissionKey[];
+
+/**
+ * Keys that reach beyond the holder's own course. For admins only, never a
+ * default, and only someone who already holds one (or the super admin) may
+ * give it or take it away; otherwise any course's admin could hand
+ * themselves the other courses' data from Access Management.
+ */
+export const CROSS_COURSE_PERMISSIONS: readonly PermissionKey[] = ["library_central"];
+
+/**
+ * The page permissions to save for a user, given what the editor ticked:
+ * cross-course keys the editor doesn't hold stay exactly as the user had them.
+ */
+export function guardCrossCoursePermissions(
+    requested: string[],
+    current: string[],
+    role: string,
+    editorHolds: (key: PermissionKey) => boolean
+): string[] {
+    const isCross = (p: string) => (CROSS_COURSE_PERMISSIONS as readonly string[]).includes(p);
+    const kept = role === "admin"
+        ? CROSS_COURSE_PERMISSIONS.filter((k) => (editorHolds(k) ? requested : current).includes(k))
+        : [];
+    return [...requested.filter((p) => !isCross(p)), ...kept];
+}
 
 // Special marker stored in the permissions array to indicate the explicit role label.
 // Never used as an actual page permission — always filtered out from access checks.

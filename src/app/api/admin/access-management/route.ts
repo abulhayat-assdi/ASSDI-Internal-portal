@@ -2,11 +2,12 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
-import { getSessionUser, isSuperAdmin, isAdmin, invalidateUserOverrideCache } from "@/lib/auth";
+import { getSessionUser, isAdmin, hasRequiredPermission, invalidateUserOverrideCache } from "@/lib/auth";
 import {
     PORTAL_OWNER_EMAIL,
     getEffectivePermissions,
     getDisplayRoleLabel,
+    guardCrossCoursePermissions,
     ALL_PERMISSION_KEYS,
     ADMIN_TEACHER_MARKER,
 } from "@/lib/permissions";
@@ -153,9 +154,12 @@ export async function PUT(req: NextRequest) {
             const effectiveDbRole = dbRole ?? (target.role as string);
 
             // access_management only available to admins
-            const filtered = effectiveDbRole === "teacher"
-                ? pagePerms.filter((p) => p !== "access_management")
-                : pagePerms;
+            const filtered = guardCrossCoursePermissions(
+                effectiveDbRole === "teacher" ? pagePerms.filter((p) => p !== "access_management") : pagePerms,
+                getEffectivePermissions(target.role, target.permissions as string[]),
+                effectiveDbRole,
+                (key) => hasRequiredPermission(caller, key),
+            );
 
             // Re-attach the role display marker if Admin+Teacher is selected
             finalPermissions = roleLabel === "admin_teacher"

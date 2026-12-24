@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { addDays, isOverdue, MAX_START_AHEAD_DAYS, statusLabel } from "@/lib/library/rules";
 import { BookCover, DueText, Modal, StatusBadge, formatDate, formatDateTime, inputClass } from "@/components/library/libraryUi";
 
-type Holder = { roll: string; name: string; batchName: string; status: string; dueDate: string };
+type Holder = { roll: string; name: string; batchName: string; courseName: string | null; status: string; dueDate: string };
 
 type Book = {
     id: string;
@@ -353,7 +353,8 @@ function BookModal({
                             {book.holders.map((h, i) => (
                                 <div key={i}>
                                     রোল <strong>{h.roll}</strong> ({h.name}
-                                    {h.batchName ? `, ${h.batchName}` : ""}) — {holderLine(h)}
+                                    {h.batchName ? `, ${h.batchName}` : ""}
+                                    {h.courseName ? `, ${h.courseName}` : ""}) — {holderLine(h)}
                                 </div>
                             ))}
                             <div className="text-xs text-red-700 pt-1">ফেরত এলে আবার রিকোয়েস্ট পাঠাতে পারবেন।</div>

@@ -7,6 +7,7 @@ import {
     PERMISSION_META,
     UNREGISTERED_PAGE,
     getRequiredPermission,
+    guardCrossCoursePermissions,
 } from "./permissions";
 
 const DASHBOARD_DIR = join(process.cwd(), "src", "app", "dashboard");
@@ -55,5 +56,27 @@ describe("dashboard page permissions", () => {
         for (const k of ["admin_competitions", "admin_cv", "admin_batch_forms", "admin_branding", "admin_user_management"] as const) {
             expect(DEFAULT_ADMIN_PERMISSIONS).toContain(k);
         }
+    });
+});
+
+describe("cross-course permissions", () => {
+    const yes = () => true;
+    const no = () => false;
+
+    it("are never a default", () => {
+        expect(DEFAULT_ADMIN_PERMISSIONS).not.toContain("library_central");
+        expect(getRequiredPermission("/dashboard/admin/library-central")).toBe("library_central");
+        expect(getRequiredPermission("/dashboard/admin/library")).toBe("admin_library");
+    });
+
+    it("can be given or taken only by someone who holds them", () => {
+        expect(guardCrossCoursePermissions(["reports", "library_central"], [], "admin", no)).toEqual(["reports"]);
+        expect(guardCrossCoursePermissions(["reports"], ["library_central"], "admin", no)).toEqual(["reports", "library_central"]);
+        expect(guardCrossCoursePermissions(["library_central"], [], "admin", yes)).toEqual(["library_central"]);
+        expect(guardCrossCoursePermissions([], ["library_central"], "admin", yes)).toEqual([]);
+    });
+
+    it("are for admins only", () => {
+        expect(guardCrossCoursePermissions(["library_central", "quiz"], ["library_central"], "teacher", yes)).toEqual(["quiz"]);
     });
 });

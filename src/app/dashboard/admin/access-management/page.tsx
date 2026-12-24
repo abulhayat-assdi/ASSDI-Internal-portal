@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
     PERMISSION_META,
     PERMISSION_GROUPS,
+    CROSS_COURSE_PERMISSIONS,
     PermissionKey,
     DEFAULT_TEACHER_PERMISSIONS,
     DEFAULT_ADMIN_PERMISSIONS,
@@ -38,7 +39,7 @@ const ROLE_OPTIONS: { label: RoleLabel; display: string; icon: string; desc: str
 ];
 
 export default function AccessManagementPage() {
-    const { userProfile } = useAuth();
+    const { userProfile, hasPermission } = useAuth();
     const [users, setUsers]             = useState<ManagedUser[]>([]);
     const [loading, setLoading]         = useState(true);
     const [selectedUser, setSelectedUser] = useState<ManagedUser | null>(null);
@@ -354,7 +355,9 @@ export default function AccessManagementPage() {
                                 {PERMISSION_GROUPS.map(group => {
                                     const visibleKeys = (Object.keys(PERMISSION_META) as PermissionKey[])
                                         .filter(k => PERMISSION_META[k].group === group.key)
-                                        .filter(k => k !== "access_management" || editRoleLabel !== "teacher");
+                                        .filter(k => k !== "access_management" || editRoleLabel !== "teacher")
+                                        // Only someone who holds a cross-course page may give it (the API enforces this too).
+                                        .filter(k => !CROSS_COURSE_PERMISSIONS.includes(k) || (editRoleLabel !== "teacher" && hasPermission(k)));
                                     if (visibleKeys.length === 0) return null;
 
                                     const allChecked  = visibleKeys.every(k => editPerms.has(k));

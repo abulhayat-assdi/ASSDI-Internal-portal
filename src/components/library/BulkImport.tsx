@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { bookKey, type BulkRow, type BulkRowError } from "@/lib/library/bulk";
 import { Modal } from "@/components/library/libraryUi";
+import CoursePicker, { type PickableCourse } from "@/components/library/CoursePicker";
 
 type ExistingBook = { title: string; author: string | null; totalCopies: number; isArchived: boolean };
 
@@ -40,15 +41,20 @@ async function parseFile(file: File): Promise<Parsed> {
 
 export default function BulkImport({
     books,
+    courses,
+    defaultCourseIds,
     onDone,
     onError,
 }: {
     books: ExistingBook[];
+    courses: PickableCourse[];
+    defaultCourseIds: string[];
     onDone: (msg: string) => void;
     onError: (msg: string) => void;
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [parsed, setParsed] = useState<Parsed | null>(null);
+    const [courseIds, setCourseIds] = useState<string[]>([]);
     const [reading, setReading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState("");
@@ -59,6 +65,7 @@ export default function BulkImport({
         setReading(true);
         try {
             setSaveError("");
+            setCourseIds(defaultCourseIds);
             setParsed(await parseFile(file));
         } catch (e) {
             onError(e instanceof Error ? e.message : "ফাইলটি পড়া যায়নি। Excel (.xlsx) বা CSV ফাইল দিন।");
@@ -79,10 +86,10 @@ export default function BulkImport({
         setSaving(true);
         setSaveError("");
         try {
-            const res = await fetch("/api/admin/library/books/bulk", {
+            const res = await fetch("/api/admin/library-central/books/bulk", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ rows: parsed.rows }),
+                body: JSON.stringify({ rows: parsed.rows, courseIds }),
             });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(body.error || "আপলোড করা যায়নি।");
@@ -207,6 +214,8 @@ export default function BulkImport({
                                 </table>
                             </div>
                         )}
+
+                        <CoursePicker courses={courses} value={courseIds} onChange={setCourseIds} />
 
                         {saveError && <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg border border-red-100">{saveError}</div>}
 

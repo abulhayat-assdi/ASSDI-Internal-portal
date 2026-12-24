@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { withCourseContext } from "@/lib/db";
 import type { JWTPayload } from "@/lib/auth";
@@ -48,8 +49,28 @@ function isUniqueViolation(error: unknown): boolean {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-function ctx(courseId: string) {
-    return { courseId, isSuperAdmin: false };
+/** One course, or null for the central library (every course at once). */
+export type LibraryScope = string | null;
+
+function ctx(scope: LibraryScope) {
+    return { courseId: scope, isSuperAdmin: scope === null };
+}
+
+const inScope = (scope: LibraryScope) => (scope === null ? {} : { courseId: scope });
+
+/**
+ * Runs `fn` seeing every course's rows. A book's copies are shared by all its
+ * courses, so counting what is out needs the loans the caller's own course
+ * cannot see. Await it alone: anything else running on this transaction
+ * meanwhile would be unscoped too. If `fn` throws, the transaction rolls back
+ * and the setting goes with it.
+ */
+async function acrossCourses<T>(tx: Tx, scope: LibraryScope, fn: () => Promise<T>): Promise<T> {
+    if (scope === null) return fn();
+    await tx.$executeRaw`SELECT set_config('app.is_super_admin', 'true', true)`;
+    const result = await fn();
+    await tx.$executeRaw`SELECT set_config('app.is_super_admin', 'false', true)`;
+    return result;
 }
 
 /**
@@ -69,17 +90,18 @@ async function maxLoanDays(tx: Tx, courseId: string): Promise<number> {
     return row?.maxLoanDays ?? DEFAULT_MAX_LOAN_DAYS;
 }
 
-/** Active (copy-holding) loans per book. */
-async function activeCountByBook(tx: Tx, courseId: string, bookIds?: string[]): Promise<Map<string, number>> {
-    const rows = await tx.libraryLoan.groupBy({
-        by: ["bookId"],
-        where: {
-            courseId,
-            status: { in: [...ACTIVE_LOAN_STATUSES] },
-            ...(bookIds ? { bookId: { in: bookIds } } : {}),
-        },
-        _count: { _all: true },
-    });
+/** Active (copy-holding) loans per book, in every course. */
+async function activeCountByBook(tx: Tx, scope: LibraryScope, bookIds?: string[]): Promise<Map<string, number>> {
+    const rows = await acrossCourses(tx, scope, () =>
+        tx.libraryLoan.groupBy({
+            by: ["bookId"],
+            where: {
+                status: { in: [...ACTIVE_LOAN_STATUSES] },
+                ...(bookIds ? { bookId: { in: bookIds } } : {}),
+            },
+            _count: { _all: true },
+        })
+    );
     return new Map(rows.map((r) => [r.bookId, r._count._all]));
 }
 
@@ -137,6 +159,8 @@ export interface CatalogHolder {
     roll: string;
     name: string;
     batchName: string;
+    /** Set when the holder is in another course that shares the book. */
+    courseName: string | null;
     status: string;
     dueDate: string;
 }
@@ -147,17 +171,22 @@ export async function getStudentLibrary(session: JWTPayload) {
     return withCourseContext(ctx(courseId), async (tx) => {
         await assertEnabled(tx, courseId);
         const me = await studentIdentity(tx, session, courseId);
-        const [books, activeLoans, myLoans, maxDays] = await Promise.all([
-            tx.libraryBook.findMany({
-                where: { courseId, isArchived: false },
-                orderBy: { title: "asc" },
-                select: { id: true, title: true, author: true, category: true, description: true, coverUrl: true, totalCopies: true },
-            }),
+        const books = await tx.libraryBook.findMany({
+            where: { isArchived: false, courses: { some: { courseId } } },
+            orderBy: { title: "asc" },
+            select: { id: true, title: true, author: true, category: true, description: true, coverUrl: true, totalCopies: true },
+        });
+        const activeLoans = await acrossCourses(tx, courseId, () =>
             tx.libraryLoan.findMany({
-                where: { courseId, status: { in: [...ACTIVE_LOAN_STATUSES] } },
-                select: { bookId: true, studentRoll: true, studentName: true, studentBatchName: true, status: true, dueDate: true },
+                where: { bookId: { in: books.map((b) => b.id) }, status: { in: [...ACTIVE_LOAN_STATUSES] } },
+                select: {
+                    bookId: true, courseId: true, studentRoll: true, studentName: true, studentBatchName: true,
+                    status: true, dueDate: true, course: { select: { name: true } },
+                },
                 orderBy: { dueDate: "asc" },
-            }),
+            })
+        );
+        const [myLoans, maxDays] = await Promise.all([
             tx.libraryLoan.findMany({
                 where: { courseId, studentUid: session.id },
                 orderBy: { requestedAt: "desc" },
@@ -177,6 +206,7 @@ export async function getStudentLibrary(session: JWTPayload) {
                 roll: loan.studentRoll,
                 name: loan.studentName,
                 batchName: loan.studentBatchName,
+                courseName: loan.courseId === courseId ? null : loan.course.name,
                 status: loan.status,
                 dueDate: loan.dueDate,
             });
@@ -240,7 +270,9 @@ export async function requestLoan(
             );
 
             await lockBook(tx, bookId);
-            const book = await tx.libraryBook.findFirst({ where: { id: bookId, courseId, isArchived: false } });
+            const book = await tx.libraryBook.findFirst({
+                where: { id: bookId, isArchived: false, courses: { some: { courseId } } },
+            });
             insist(book, "বইটি পাওয়া যায়নি।", 404);
             const out = (await activeCountByBook(tx, courseId, [bookId])).get(bookId) ?? 0;
             insist(copyCounts(book.totalCopies, out).available > 0, "দুঃখিত, এই বইয়ের কোনো কপি এখন অ্যাভেলেবল নেই।", 409);
@@ -358,60 +390,96 @@ export async function staffLibraryBadge(tx: Tx, courseId: string): Promise<numbe
     return loans + extensions;
 }
 
+/** The same count over every course, for the central library page. */
+export async function centralLibraryBadge(tx: Tx, courseId: LibraryScope): Promise<number> {
+    return acrossCourses(tx, courseId, async () => {
+        const loans = await tx.libraryLoan.count({ where: { status: "PENDING" } });
+        return loans + (await tx.libraryExtension.count({ where: { status: "PENDING" } }));
+    });
+}
+
 // ============================================================ staff side
 
-export async function getStaffOverview(courseId: string) {
-    return withCourseContext(ctx(courseId), async (tx) => {
-        const [books, activeLoans, pendingExtensions, maxDays, borrowCounts, course] = await Promise.all([
-            tx.libraryBook.findMany({ where: { courseId }, orderBy: [{ isArchived: "asc" }, { title: "asc" }] }),
+const courseName = { select: { id: true, name: true } } as const;
+
+/** Books, everything out or waiting, and settings: one course's, or (null) all. */
+export async function getStaffOverview(scope: LibraryScope) {
+    return withCourseContext(ctx(scope), async (tx) => {
+        const outByBook = await activeCountByBook(tx, scope);
+        const [books, activeLoans, pendingExtensions, borrowCounts] = await Promise.all([
+            tx.libraryBook.findMany({
+                where: scope === null ? {} : { courses: { some: { courseId: scope } } },
+                orderBy: [{ isArchived: "asc" }, { title: "asc" }],
+                include: { courses: { select: { courseId: true } } },
+            }),
             tx.libraryLoan.findMany({
-                where: { courseId, status: { in: [...ACTIVE_LOAN_STATUSES] } },
+                where: { ...inScope(scope), status: { in: [...ACTIVE_LOAN_STATUSES] } },
                 orderBy: [{ requestedAt: "asc" }],
                 include: {
                     book: { select: { title: true, author: true, coverUrl: true } },
+                    course: courseName,
                     extensions: { where: { status: "PENDING" } },
                 },
             }),
             tx.libraryExtension.findMany({
-                where: { courseId, status: "PENDING" },
+                where: { ...inScope(scope), status: "PENDING" },
                 orderBy: { requestedAt: "asc" },
-                include: { loan: { include: { book: { select: { title: true } } } } },
+                include: { loan: { include: { book: { select: { title: true } }, course: courseName } } },
             }),
-            maxLoanDays(tx, courseId),
             tx.libraryLoan.groupBy({
                 by: ["bookId"],
-                where: { courseId, status: { in: [...BORROWED_AT_LEAST_ONCE] } },
+                where: { ...inScope(scope), status: { in: [...BORROWED_AT_LEAST_ONCE] } },
                 _count: { _all: true },
             }),
-            tx.course.findUnique({ where: { id: courseId }, select: { settings: true } }),
         ]);
+        const courses = await tx.course.findMany({
+            where: scope === null ? {} : { id: scope },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, name: true, status: true, settings: true, librarySettings: { select: { maxLoanDays: true } } },
+        });
 
-        const outByBook = new Map<string, number>();
-        for (const loan of activeLoans) outByBook.set(loan.bookId, (outByBook.get(loan.bookId) ?? 0) + 1);
+        const outHere = new Map<string, number>();
+        for (const loan of activeLoans) outHere.set(loan.bookId, (outHere.get(loan.bookId) ?? 0) + 1);
         const timesBorrowed = new Map(borrowCounts.map((r) => [r.bookId, r._count._all]));
 
         return {
             today: todayInDhaka(),
-            enabled: Boolean(course && isFeatureEnabled(course.settings, LIBRARY_FEATURE)),
-            emailEnabled: Boolean(course && isFeatureEnabled(course.settings, "email_notifications")),
-            maxLoanDays: maxDays,
-            books: books.map((b) => ({
-                ...b,
-                ...copyCounts(b.totalCopies, outByBook.get(b.id) ?? 0),
-                timesBorrowed: timesBorrowed.get(b.id) ?? 0,
-            })),
+            books: books.map(({ courses: links, ...b }) => {
+                const out = outByBook.get(b.id) ?? 0;
+                return {
+                    ...b,
+                    ...copyCounts(b.totalCopies, out),
+                    outElsewhere: out - (outHere.get(b.id) ?? 0),
+                    timesBorrowed: timesBorrowed.get(b.id) ?? 0,
+                    // Which other courses share a book is the central page's business.
+                    courseIds: scope === null ? links.map((l) => l.courseId) : [scope],
+                };
+            }),
             activeLoans,
             pendingExtensions,
+            courses: courses.map((c) => ({
+                id: c.id,
+                name: c.name,
+                active: c.status === "ACTIVE" || c.status === "TRIAL",
+                enabled: isFeatureEnabled(c.settings, LIBRARY_FEATURE),
+                emailEnabled: isFeatureEnabled(c.settings, "email_notifications"),
+                maxLoanDays: c.librarySettings?.maxLoanDays ?? DEFAULT_MAX_LOAN_DAYS,
+            })),
         };
     });
 }
 
-export async function getLoanHistory(courseId: string, filter: { status?: string | null; q?: string | null }) {
-    return withCourseContext(ctx(courseId), async (tx) => {
+export async function getLoanHistory(
+    scope: LibraryScope,
+    filter: { status?: string | null; q?: string | null; courseId?: string | null }
+) {
+    return withCourseContext(ctx(scope), async (tx) => {
         const q = filter.q?.trim();
+        // The central page may narrow to one course; a course page is always its own.
+        const course = inScope(scope ?? (filter.courseId || null));
         const loans = await tx.libraryLoan.findMany({
             where: {
-                courseId,
+                ...course,
                 ...(filter.status && filter.status !== "ALL" ? { status: filter.status } : {}),
                 ...(q
                     ? {
@@ -426,15 +494,20 @@ export async function getLoanHistory(courseId: string, filter: { status?: string
             },
             orderBy: { requestedAt: "desc" },
             take: 2000,
-            include: { book: { select: { title: true, author: true } }, extensions: { orderBy: { requestedAt: "asc" } } },
+            include: { book: { select: { title: true, author: true } }, course: courseName, extensions: { orderBy: { requestedAt: "asc" } } },
         });
 
-        // Per-student totals (books actually taken home), course-wide.
+        // Per-student totals (books actually taken home).
         const perStudent = await tx.libraryLoan.groupBy({
-            by: ["studentUid", "studentRoll", "studentName", "studentBatchName"],
-            where: { courseId, status: { in: [...BORROWED_AT_LEAST_ONCE] } },
+            by: ["courseId", "studentUid", "studentRoll", "studentName", "studentBatchName"],
+            where: { ...course, status: { in: [...BORROWED_AT_LEAST_ONCE] } },
             _count: { _all: true },
         });
+        const courses = await tx.course.findMany({
+            where: { id: { in: [...new Set(perStudent.map((s) => s.courseId))] } },
+            select: { id: true, name: true },
+        });
+        const nameOf = new Map(courses.map((c) => [c.id, c.name]));
 
         return {
             today: todayInDhaka(),
@@ -442,6 +515,7 @@ export async function getLoanHistory(courseId: string, filter: { status?: string
             students: perStudent
                 .map((s) => ({
                     studentUid: s.studentUid,
+                    courseName: nameOf.get(s.courseId) ?? "",
                     roll: s.studentRoll,
                     name: s.studentName,
                     batchName: s.studentBatchName,
@@ -452,7 +526,7 @@ export async function getLoanHistory(courseId: string, filter: { status?: string
     });
 }
 
-// ---- books
+// ---- books (the central library only: a course uses its books, it doesn't edit them)
 
 export interface BookInput {
     title?: unknown;
@@ -462,44 +536,67 @@ export interface BookInput {
     coverUrl?: unknown;
     totalCopies?: unknown;
     isArchived?: unknown;
+    courseIds?: unknown;
 }
 
-function cleanCoverUrl(value: unknown, courseId: string): string | null {
+export const COVER_DIR = "library-covers";
+
+function cleanCoverUrl(value: unknown): string | null {
     if (value === null || value === "") return null;
     if (typeof value !== "string") return null;
-    // Only covers this course uploaded through /api/admin/library/cover.
-    const prefix = `/api/uploads/library-covers/${courseId}/`;
-    insist(value.startsWith(prefix) && !value.includes(".."), "কভার ছবির লিংক সঠিক নয়।");
+    // Only covers uploaded through the library's own cover route.
+    insist(value.startsWith(`/api/uploads/${COVER_DIR}/`) && !value.includes(".."), "কভার ছবির লিংক সঠিক নয়।");
     return value;
 }
 
-export async function createBook(courseId: string, actor: JWTPayload, input: BookInput) {
+/** The chosen course ids, checked to exist. */
+async function cleanCourseIds(tx: Tx, value: unknown): Promise<string[]> {
+    insist(Array.isArray(value) && value.every((v) => typeof v === "string"), "কোন কোর্সে দেখাবে সেটা বেছে নিন।");
+    const ids = [...new Set(value as string[])];
+    const found = await tx.course.count({ where: { id: { in: ids } } });
+    insist(found === ids.length, "কোর্সটি পাওয়া যায়নি।");
+    return ids;
+}
+
+/** An existing book with the same title + author, other than `exceptId`. */
+async function findSameBook(tx: Tx, title: string, author: string | null, exceptId?: string) {
+    const books = await tx.libraryBook.findMany({ select: { id: true, title: true, author: true } });
+    const key = bookKey(title, author);
+    return books.find((b) => b.id !== exceptId && bookKey(b.title, b.author) === key) ?? null;
+}
+
+const SAME_BOOK = "এই নাম ও লেখকের বই আগেই আছে। নতুন করে যোগ না করে সেটির কপি বা কোর্স বদলান।";
+
+export async function createBook(actor: JWTPayload, input: BookInput) {
     const title = cleanText(input.title, 200);
     insist(title, "বইয়ের নাম দিন।");
     const copies = validateTotalCopies(input.totalCopies, 0);
     insist(copies.ok, copies.ok ? "" : copies.error);
-    return withCourseContext(ctx(courseId), (tx) =>
-        tx.libraryBook.create({
+    const author = cleanText(input.author, 200);
+    return withCourseContext(ctx(null), async (tx) => {
+        const courseIds = await cleanCourseIds(tx, input.courseIds);
+        insist(!(await findSameBook(tx, title, author)), SAME_BOOK, 409);
+        return tx.libraryBook.create({
             data: {
-                courseId,
                 title,
-                author: cleanText(input.author, 200),
+                author,
                 category: cleanText(input.category, 100),
                 description: cleanText(input.description, 2000),
-                coverUrl: cleanCoverUrl(input.coverUrl, courseId),
+                coverUrl: cleanCoverUrl(input.coverUrl),
                 totalCopies: input.totalCopies as number,
                 createdBy: actor.id,
                 createdByName: actorName(actor),
+                courses: { create: courseIds.map((courseId) => ({ courseId })) },
             },
-        })
-    );
+        });
+    });
 }
 
-export async function updateBook(courseId: string, bookId: unknown, input: BookInput) {
+export async function updateBook(bookId: unknown, input: BookInput) {
     insist(typeof bookId === "string" && bookId, "বইটি পাওয়া যায়নি।", 404);
-    return withCourseContext(ctx(courseId), async (tx) => {
+    return withCourseContext(ctx(null), async (tx) => {
         await lockBook(tx, bookId as string);
-        const book = await tx.libraryBook.findFirst({ where: { id: bookId as string, courseId } });
+        const book = await tx.libraryBook.findUnique({ where: { id: bookId as string }, include: { courses: true } });
         insist(book, "বইটি পাওয়া যায়নি।", 404);
 
         const data: Prisma.LibraryBookUpdateInput = {};
@@ -509,11 +606,16 @@ export async function updateBook(courseId: string, bookId: unknown, input: BookI
             data.title = title;
         }
         if (input.author !== undefined) data.author = cleanText(input.author, 200);
+        const title = (data.title as string | undefined) ?? book.title;
+        const author = input.author !== undefined ? (data.author as string | null) : book.author;
+        if (bookKey(title, author) !== bookKey(book.title, book.author)) {
+            insist(!(await findSameBook(tx, title, author, book.id)), SAME_BOOK, 409);
+        }
         if (input.category !== undefined) data.category = cleanText(input.category, 100);
         if (input.description !== undefined) data.description = cleanText(input.description, 2000);
-        if (input.coverUrl !== undefined) data.coverUrl = cleanCoverUrl(input.coverUrl, courseId);
+        if (input.coverUrl !== undefined) data.coverUrl = cleanCoverUrl(input.coverUrl);
 
-        const out = (await activeCountByBook(tx, courseId, [book.id])).get(book.id) ?? 0;
+        const out = (await activeCountByBook(tx, null, [book.id])).get(book.id) ?? 0;
         if (input.totalCopies !== undefined) {
             const check = validateTotalCopies(input.totalCopies, out);
             insist(check.ok, check.ok ? "" : check.error);
@@ -524,8 +626,38 @@ export async function updateBook(courseId: string, bookId: unknown, input: BookI
             insist(!archive || out === 0, `এই বইয়ের ${out} কপি এখনো বাইরে বা অপেক্ষমাণ — সব ফেরত আসার পর archive করুন।`, 409);
             data.isArchived = archive;
         }
+        if (input.courseIds !== undefined) {
+            const wanted = await cleanCourseIds(tx, input.courseIds);
+            const removed = book.courses.map((c) => c.courseId).filter((id) => !wanted.includes(id));
+            const busy = await tx.libraryLoan.findFirst({
+                where: { bookId: book.id, courseId: { in: removed }, status: { in: [...ACTIVE_LOAN_STATUSES] } },
+                select: { course: { select: { name: true } } },
+            });
+            insist(!busy, `"${busy?.course.name}" কোর্সের একজনের কাছে বা রিকোয়েস্টে বইটি আছে। ফেরত আসার পর কোর্সটি বাদ দিন।`, 409);
+            await tx.libraryBookCourse.deleteMany({ where: { bookId: book.id, courseId: { in: removed } } });
+            await tx.libraryBookCourse.createMany({
+                data: wanted.map((courseId) => ({ bookId: book.id, courseId })),
+                skipDuplicates: true,
+            });
+        }
         return tx.libraryBook.update({ where: { id: book.id }, data });
     }, LOCKING_TX);
+}
+
+/** Puts every book on the shelf into one course too (a newly opened course). */
+export async function addAllBooksToCourse(courseId: unknown) {
+    return withCourseContext(ctx(null), async (tx) => {
+        const [id] = await cleanCourseIds(tx, [courseId]);
+        const books = await tx.libraryBook.findMany({
+            where: { isArchived: false, courses: { none: { courseId: id } } },
+            select: { id: true },
+        });
+        const { count } = await tx.libraryBookCourse.createMany({
+            data: books.map((b) => ({ bookId: b.id, courseId: id })),
+            skipDuplicates: true,
+        });
+        return { added: count };
+    });
 }
 
 /**
@@ -533,9 +665,10 @@ export async function updateBook(courseId: string, bookId: unknown, input: BookI
  * Everything is re-validated here and saved in one transaction: either every
  * row goes in or none does. A book that already exists (same title + author,
  * case-insensitive) gets the file's copies added to its total; an archived
- * match is brought back to the shelf.
+ * match is brought back to the shelf. Every book in the file is also shown in
+ * the chosen courses.
  */
-export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRows: unknown) {
+export async function bulkImportBooks(actor: JWTPayload, rawRows: unknown, rawCourseIds: unknown) {
     insist(Array.isArray(rawRows) && rawRows.length > 0, "ফাইলে কোনো বই পাওয়া যায়নি।");
     insist(rawRows.length <= BULK_MAX_ROWS, `একবারে সর্বোচ্চ ${BULK_MAX_ROWS}টি সারি আপলোড করা যাবে।`);
 
@@ -550,19 +683,19 @@ export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRo
     insist(rows.length > 0, "ফাইলে কোনো বই পাওয়া যায়নি।");
 
     return withCourseContext(
-        ctx(courseId),
+        ctx(null),
         async (tx) => {
+            const courseIds = await cleanCourseIds(tx, rawCourseIds);
             const existing = await tx.libraryBook.findMany({
-                where: { courseId },
                 select: { id: true, title: true, author: true, category: true, description: true, isArchived: true },
                 // Prefer a book on the shelf over an archived one with the same name.
                 orderBy: [{ isArchived: "desc" }, { createdAt: "asc" }],
             });
             const byKey = new Map(existing.map((b) => [bookKey(b.title, b.author), b]));
 
-            let created = 0;
             let updated = 0;
             let copiesAdded = 0;
+            const bookIds: string[] = [];
             const toCreate: Prisma.LibraryBookCreateManyInput[] = [];
 
             for (const row of rows) {
@@ -570,6 +703,7 @@ export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRo
                 const match = byKey.get(bookKey(row.title, row.author));
                 if (match) {
                     updated++;
+                    bookIds.push(match.id);
                     await tx.libraryBook.update({
                         where: { id: match.id },
                         data: {
@@ -580,9 +714,10 @@ export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRo
                         },
                     });
                 } else {
-                    created++;
+                    const id = randomUUID();
+                    bookIds.push(id);
                     toCreate.push({
-                        courseId,
+                        id,
                         title: row.title,
                         author: row.author || null,
                         category: row.category || null,
@@ -594,24 +729,29 @@ export async function bulkImportBooks(courseId: string, actor: JWTPayload, rawRo
                 }
             }
             if (toCreate.length) await tx.libraryBook.createMany({ data: toCreate });
+            await tx.libraryBookCourse.createMany({
+                data: bookIds.flatMap((bookId) => courseIds.map((courseId) => ({ bookId, courseId }))),
+                skipDuplicates: true,
+            });
 
-            return { created, updated, copiesAdded };
+            return { created: toCreate.length, updated, copiesAdded };
         },
         { maxWait: 10_000, timeout: 60_000 }
     );
 }
 
 /** Deleting is allowed only for a book that was never requested (a typo). */
-export async function deleteBook(courseId: string, bookId: unknown) {
+export async function deleteBook(bookId: unknown) {
     insist(typeof bookId === "string" && bookId, "বইটি পাওয়া যায়নি।", 404);
-    return withCourseContext(ctx(courseId), async (tx) => {
-        const book = await tx.libraryBook.findFirst({ where: { id: bookId as string, courseId } });
+    return withCourseContext(ctx(null), async (tx) => {
+        await lockBook(tx, bookId as string);
+        const book = await tx.libraryBook.findUnique({ where: { id: bookId as string } });
         insist(book, "বইটি পাওয়া যায়নি।", 404);
-        const loans = await tx.libraryLoan.count({ where: { courseId, bookId: book.id } });
+        const loans = await tx.libraryLoan.count({ where: { bookId: book.id } });
         insist(loans === 0, "এই বইয়ের রেকর্ড আছে, তাই ডিলিট করা যাবে না — archive করুন।", 409);
         await tx.libraryBook.delete({ where: { id: book.id } });
         return book;
-    });
+    }, LOCKING_TX);
 }
 
 // ---- loans
@@ -628,6 +768,22 @@ const ACTION_MESSAGES: Partial<Record<StaffLoanAction, (title: string, dueDate: 
     lost: (title) => ({ heading: `বই হারানো হিসেবে চিহ্নিত: ${title}`, line: "বিস্তারিত জানতে লাইব্রেরি দায়িত্বপ্রাপ্তের সাথে যোগাযোগ করুন।" }),
     damaged: (title) => ({ heading: `বই নষ্ট হিসেবে চিহ্নিত: ${title}`, line: "বিস্তারিত জানতে লাইব্রেরি দায়িত্বপ্রাপ্তের সাথে যোগাযোগ করুন।" }),
 };
+
+/** The course a loan or extension request belongs to, for the central page. */
+export async function courseOfLoan(input: { loanId?: unknown; extensionId?: unknown }): Promise<string> {
+    const { loanId, extensionId } = input;
+    const row = await withCourseContext(ctx(null), async (tx) => {
+        if (typeof extensionId === "string" && extensionId) {
+            return tx.libraryExtension.findUnique({ where: { id: extensionId }, select: { courseId: true } });
+        }
+        if (typeof loanId === "string" && loanId) {
+            return tx.libraryLoan.findUnique({ where: { id: loanId }, select: { courseId: true } });
+        }
+        return null;
+    });
+    insist(row, "রিকোয়েস্ট পাওয়া যায়নি।", 404);
+    return row.courseId;
+}
 
 export async function staffLoanAction(
     courseId: string,

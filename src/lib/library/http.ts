@@ -2,7 +2,7 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
-import { getServerSessionUser, hasRequiredPermission, isTeacherOrAdmin, type JWTPayload } from "@/lib/auth";
+import { getServerSessionUser, hasRequiredPermission, isAdmin, isTeacherOrAdmin, type JWTPayload } from "@/lib/auth";
 import { LibraryError } from "./server";
 
 /** Turns a thrown LibraryError into its message; anything else is a 500. */
@@ -33,6 +33,16 @@ export async function librarySessionStaff(): Promise<CourseSession | null> {
     if (!session || !isTeacherOrAdmin(session) || !session.courseId) return null;
     if (!hasRequiredPermission(session, "admin_library")) return null;
     return session as CourseSession;
+}
+
+/**
+ * An admin allowed to run the central library (every course's books and loans),
+ * or the super admin, else null.
+ */
+export async function librarySessionCentral(): Promise<JWTPayload | null> {
+    const session = await getServerSessionUser();
+    if (!session || !isAdmin(session) || !hasRequiredPermission(session, "library_central")) return null;
+    return session;
 }
 
 export const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status: 401 });
