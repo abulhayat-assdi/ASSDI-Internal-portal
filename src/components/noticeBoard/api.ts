@@ -6,6 +6,8 @@ import type {
     StaffDTO, TemplateInput, TimelineTemplateDTO, UploadedFileDTO,
 } from "@/lib/noticeBoard/types";
 
+import { uploadForm } from "@/lib/uploads/client";
+
 const BASE = "/api/dashboard/notice-board";
 
 export class NoticeBoardError extends Error {
@@ -15,12 +17,13 @@ export class NoticeBoardError extends Error {
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-    const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
-    const res = await fetch(`${BASE}${path}`, {
-        credentials: "include",
-        ...init,
-        headers: isForm ? init?.headers : { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    });
+    const res = init?.body instanceof FormData
+        ? await uploadForm(`${BASE}${path}`, init.body)
+        : await fetch(`${BASE}${path}`, {
+              credentials: "include",
+              ...init,
+              headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+          });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new NoticeBoardError(data?.error || "Something went wrong. Please try again.", res.status);
     return data as T;

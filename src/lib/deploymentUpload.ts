@@ -8,6 +8,7 @@ import {
     uploadKind,
     type UploadKind,
 } from "@/lib/deploymentRules";
+import { readUploadForm } from "@/lib/uploads/server";
 
 /** Request-level helpers shared by the deployment create (POST) and update (PUT) routes. */
 
@@ -34,9 +35,9 @@ export async function readDeployUpload(
 }
 
 /** Parses multipart form data, turning a truncated/aborted upload into a clear message. */
-export async function readFormData(req: NextRequest): Promise<FormData | null> {
+export async function readFormData(req: NextRequest, userId: string): Promise<FormData | null> {
     try {
-        return await req.formData();
+        return await readUploadForm(req, userId);
     } catch (err) {
         console.error("[Deployments] formData", err);
         return null;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import { useTouchOnlyDevice } from "@/hooks/useTouchOnlyDevice";
 import { useAuth } from "@/contexts/AuthContext";
 import { 
@@ -82,10 +83,7 @@ export default function ContactAdminStudent() {
                 formData.append("category", "chat_files");
                 formData.append("path", uid); // Store inside student's UID folder
 
-                const response = await fetch("/api/storage/upload", {
-                    method: "POST",
-                    body: formData
-                });
+                const response = await uploadForm("/api/storage/upload", formData, { retryFinal: true });
 
                 if (!response.ok) {
                     throw new Error("Failed to upload file to local storage");

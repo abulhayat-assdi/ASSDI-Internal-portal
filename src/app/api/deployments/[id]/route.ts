@@ -141,7 +141,7 @@ export async function PUT(
         if (access.blockedReason) return errorJson(access.blockedReason, 403);
         if (deployRateLimited(user.id)) return errorJson(RATE_LIMITED, 429);
 
-        const formData = await readFormData(req);
+        const formData = await readFormData(req, user.id);
         if (!formData) return errorJson(UPLOAD_INCOMPLETE, 400);
         const upload = await readDeployUpload(formData);
         if ("error" in upload) return errorJson(upload.error, upload.status);

@@ -22,7 +22,12 @@ export async function GET(request: NextRequest) {
 
     const stream = new ReadableStream({
         start(controller) {
+            let sending = false;
+            let lastSent = "";
             const send = async () => {
+                // A slow answer must not pile up more queries behind it.
+                if (sending || request.signal.aborted) return;
+                sending = true;
                 try {
                     // Fresh transaction per poll tick — this stream stays open
                     // for a long time, so a single transaction for its whole
@@ -33,17 +38,14 @@ export async function GET(request: NextRequest) {
                             orderBy: { lastMessageTime: "desc" },
                         });
                         // Fetch last sender per thread to support replied filter
-                        const enriched = await Promise.all(
-                            rows.map(async (t: any) => {
-                                const lastMsg = await tx.chatMessage.findFirst({
-                                    where: { threadId: t.id },
-                                    orderBy: { createdAt: "desc" },
-                                    select: { sender: true },
-                                });
-                                return { ...t, _lastSender: lastMsg?.sender || null };
-                            })
-                        );
-                        return enriched;
+                        // (one query for all threads, not one per thread).
+                        const last = await tx.$queryRaw<{ thread_id: string; sender: string }[]>`
+                            SELECT DISTINCT ON (thread_id) thread_id, sender
+                            FROM chat_messages
+                            WHERE course_id = ${courseId}
+                            ORDER BY thread_id, created_at DESC`;
+                        const senderOf = new Map(last.map((m) => [m.thread_id, m.sender]));
+                        return rows.map((t) => ({ ...t, _lastSender: senderOf.get(t.id) ?? null }));
                     });
 
                     const data = JSON.stringify(
@@ -61,9 +63,14 @@ export async function GET(request: NextRequest) {
                         }))
                     );
 
+                    // The client keeps what it has, so only changes are sent.
+                    if (data === lastSent || request.signal.aborted) return;
                     controller.enqueue(encoder.encode(`event: threads\ndata: ${data}\n\n`));
+                    lastSent = data;
                 } catch (err) {
                     console.error("[SSE Chat Threads] Error:", err);
+                } finally {
+                    sending = false;
                 }
             };
 

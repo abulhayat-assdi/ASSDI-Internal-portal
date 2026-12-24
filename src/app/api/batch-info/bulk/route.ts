@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
 import { isBlockingStatus } from "@/lib/studentAccess";
-import { BatchType, CourseStatus, CurrentlyDoing, StudentCategory } from "@prisma/client";
+import { BatchType, CourseStatus, CurrentlyDoing, Prisma, StudentCategory } from "@prisma/client";
 import { cleanupBatchLeaveAttachments } from "@/lib/leaveCleanup";
 import { purgeBatchHomework, deleteHomeworkFiles, type HomeworkPurgeResult } from "@/lib/homeworkPurge";
 import { logHomeworkActivity } from "@/lib/homeworkLog";
@@ -14,6 +14,11 @@ import { propagateStudentIdentity, syncTypingGameRoll } from "@/lib/studentIdent
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+class BatchExistsError extends Error {}
+
+/** Cells pasted from Excel can carry NUL characters, which Postgres refuses to store. */
+const withoutNul = (_key: string, value: unknown) => (typeof value === "string" ? value.replaceAll("\0", "") : value);
 
 /** GET /api/batch-info/bulk?batches=A,B,C — fetch students from multiple batches */
 export async function GET(req: NextRequest) {
@@ -50,7 +55,7 @@ export async function GET(req: NextRequest) {
 /**
  * POST /api/batch-info/bulk
  * Upsert all students for a batch and delete removed ones.
- * Body: { batchName, students, batchType, completedAt? }
+ * Body: { batchName, students, batchType, completedAt?, isNew? }
  */
 export async function POST(req: NextRequest) {
     try {
@@ -60,8 +65,10 @@ export async function POST(req: NextRequest) {
         }
         const courseId = user.courseId;
 
-        const body = await req.json();
-        const { batchName, students, batchType, completedAt } = body;
+        const body = JSON.parse(await req.text(), withoutNul);
+        const { students, batchType, completedAt, isNew } = body;
+        // Trimmed only for a new batch: an old one must be found by its exact stored name.
+        const batchName = isNew && typeof body.batchName === "string" ? body.batchName.trim() : body.batchName;
 
         if (!batchName || !Array.isArray(students)) {
             return NextResponse.json({ error: "batchName and students are required" }, { status: 400 });
@@ -103,6 +110,18 @@ export async function POST(req: NextRequest) {
         const savedAt = new Date();
 
         await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+            // Saving replaces the batch's whole student list, so typing the
+            // name of an existing batch in "Add" would wipe that batch.
+            if (isNew) {
+                const taken = await tx.batch.findFirst({
+                    where: { courseId, name: { equals: batchName, mode: "insensitive" }, students: { some: {} } },
+                    select: { name: true },
+                });
+                if (taken) {
+                    throw new BatchExistsError(`"${taken.name}" নামে একটি ব্যাচ আগে থেকেই আছে। অন্য নাম দিন, অথবা ওই ব্যাচের Edit থেকে পরিবর্তন করুন।`);
+                }
+            }
+
             // Find or create the Batch record
             let batch = await tx.batch.findUnique({ where: { courseId_name: { courseId, name: batchName } } });
             const expectedStatus = batchType === "Completed" ? "archived" : "active";
@@ -226,6 +245,7 @@ export async function POST(req: NextRequest) {
                 parkedRoll.set(m.row!.id, tmp);
             }
 
+            const newRows: Prisma.BatchStudentCreateManyInput[] = [];
             for (let i = 0; i < students.length; i++) {
                 const s = students[i] as Record<string, unknown>;
                 const roll = String(s.roll).trim();
@@ -241,7 +261,7 @@ export async function POST(req: NextRequest) {
                 const accessBlockedAt = nowBlocked ? (wasBlocked ? row!.accessBlockedAt : new Date()) : null;
 
                 if (!row) {
-                    await tx.batchStudent.create({ data: { ...data, courseId, roll, accessBlockedAt } });
+                    newRows.push({ ...data, courseId, roll, accessBlockedAt });
                     continue;
                 }
 
@@ -258,6 +278,7 @@ export async function POST(req: NextRequest) {
                     if (row.roll !== roll && userIds.length) rollMoves.push({ userIds, roll });
                 }
             }
+            if (newRows.length) await tx.batchStudent.createMany({ data: newRows });
         }, { timeout: 120_000, maxWait: 10_000 });
 
         // Rows are committed: the typing game's copy of moved rolls.
@@ -275,7 +296,20 @@ export async function POST(req: NextRequest) {
             homeworkDeleted: purge ? { assignments: purge.assignments, submissions: purge.submissions } : undefined,
         });
     } catch (error) {
+        if (error instanceof BatchExistsError) {
+            return NextResponse.json({ error: error.message }, { status: 409 });
+        }
         console.error("[batch-info/bulk POST]", error);
+        // Raw database errors mean nothing to the person saving the sheet.
+        if (error instanceof Prisma.PrismaClientKnownRequestError) {
+            if (error.code === "P2002") {
+                return NextResponse.json({ error: "একই ব্যাচ বা রোল এইমাত্র অন্য জায়গা থেকে সেভ হয়েছে। পেজ রিফ্রেশ করে আবার চেষ্টা করুন।" }, { status: 409 });
+            }
+            if (error.code === "P2028" || error.code === "P2024") {
+                return NextResponse.json({ error: "সার্ভার এখন ব্যস্ত, তাই সেভ হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।" }, { status: 503 });
+            }
+            return NextResponse.json({ error: `ডাটা সেভ করা যায়নি (${error.code})।` }, { status: 500 });
+        }
         const message = error instanceof Error ? error.message : "Internal Server Error";
         return NextResponse.json({ error: message }, { status: 500 });
     }

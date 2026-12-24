@@ -32,7 +32,12 @@ export async function GET(
 
     const stream = new ReadableStream({
         start(controller) {
+            let sending = false;
+            let lastSent = "";
             const send = async () => {
+                // A slow answer must not pile up more queries behind it.
+                if (sending || request.signal.aborted) return;
+                sending = true;
                 try {
                     // Fresh transaction per poll tick — this stream stays open
                     // for a long time, so a single transaction for its whole
@@ -71,9 +76,14 @@ export async function GET(
                         );
                     });
 
+                    // The client keeps what it has, so only changes are sent.
+                    if (data === lastSent || request.signal.aborted) return;
                     controller.enqueue(encoder.encode(`event: messages\ndata: ${data}\n\n`));
+                    lastSent = data;
                 } catch (err) {
                     console.error("[SSE Chat] Error:", err);
+                } finally {
+                    sending = false;
                 }
             };
 

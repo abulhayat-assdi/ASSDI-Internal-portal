@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { leaveMinutes, validateLeaveWindow, formatLeaveDuration, formatLeaveTime } from "@/lib/leaveDuration";
 import LeavePortalFrame from "@/components/leavePortal/LeavePortalFrame";
@@ -149,10 +150,7 @@ function LegacyStudentLeavePage() {
                 uploadFormData.append("file", file);
                 uploadFormData.append("folder", "student-leaves");
 
-                const uploadRes = await fetch("/api/upload", {
-                    method: "POST",
-                    body: uploadFormData,
-                });
+                const uploadRes = await uploadForm("/api/upload", uploadFormData, { retryFinal: true });
 
                 if (!uploadRes.ok) {
                     const errData = await uploadRes.json();

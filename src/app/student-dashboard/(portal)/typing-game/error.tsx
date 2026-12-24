@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reloadIfStaleVersion } from "@/lib/staleVersion";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 
@@ -11,6 +12,7 @@ import { RotateCcw } from "lucide-react";
 export default function TypingError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter();
   useEffect(() => {
+    if (reloadIfStaleVersion(error)) return;
     console.error("[typing-game]", error);
   }, [error]);
   const retry = () => {

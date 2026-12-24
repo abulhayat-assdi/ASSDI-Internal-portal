@@ -68,6 +68,9 @@ const PUBLIC_PREFIXES = ["images/", "uploads/cv-templates/", "cv-templates/"];
 /** Prefixes holding one student's private work, keyed by owner id. */
 const OWNER_SCOPED_PREFIXES = ["uploads/homework/", "homework/"];
 
+/** Students' own profile photos: `student-photos/<courseId>/<userId>/file`. */
+export const STUDENT_PHOTOS_PREFIX = "student-photos/";
+
 export function isPublicStoredPath(normalizedPath: string): boolean {
     return PUBLIC_PREFIXES.some((p) => normalizedPath.startsWith(p));
 }
@@ -103,6 +106,8 @@ export async function authorizeFileRead(
     if (normalizedPath.startsWith("incubation/") || normalizedPath.startsWith("uploads/incubation/")) return { allowed: false, status: 403 };
     // Feedback files are served only through /api/feedback/[id]/attachments, which keeps the sender anonymous.
     if (normalizedPath.startsWith("feedback/") || normalizedPath.startsWith("uploads/feedback/")) return { allowed: false, status: 403 };
+    // Half-received uploads (lib/uploads) are nobody's to read, only the server's.
+    if (normalizedPath.startsWith("tmp-uploads/")) return { allowed: false, status: 403 };
     if (isPublicStoredPath(normalizedPath)) return { allowed: true, isPublic: true };
 
     if (!user) return { allowed: false, status: 401 };
@@ -114,6 +119,16 @@ export async function authorizeFileRead(
         const courseSegment = normalizedPath.replace(/^uploads\//, "").split("/")[1];
         const isStaff = role === "admin" || role === "teacher";
         return isStaff && user.courseId && courseSegment === user.courseId
+            ? { allowed: true, isPublic: false }
+            : { allowed: false, status: 403 };
+    }
+
+    // Profile photos: the student and the staff of their course.
+    if (normalizedPath.startsWith(STUDENT_PHOTOS_PREFIX) || normalizedPath.startsWith(`uploads/${STUDENT_PHOTOS_PREFIX}`)) {
+        const [, courseSegment, studentId] = normalizedPath.replace(/^uploads\//, "").split("/");
+        const role = (user.role || "").toLowerCase();
+        const isStaff = (role === "admin" || role === "teacher") && !!user.courseId && courseSegment === user.courseId;
+        return role === "super_admin" || isStaff || studentId === user.id
             ? { allowed: true, isPublic: false }
             : { allowed: false, status: 403 };
     }
@@ -146,7 +161,12 @@ export async function authorizeFileDelete(
 ): Promise<FileAccessDecision> {
     if (normalizedPath.startsWith("incubation/") || normalizedPath.startsWith("uploads/incubation/")) return { allowed: false, status: 403 };
     if (normalizedPath.startsWith("feedback/") || normalizedPath.startsWith("uploads/feedback/")) return { allowed: false, status: 403 };
+    if (normalizedPath.startsWith("tmp-uploads/")) return { allowed: false, status: 403 };
     if (!user) return { allowed: false, status: 401 };
+    // Same people as reading: the student, or staff of their course.
+    if (normalizedPath.startsWith(STUDENT_PHOTOS_PREFIX) || normalizedPath.startsWith(`uploads/${STUDENT_PHOTOS_PREFIX}`)) {
+        return authorizeFileRead(normalizedPath, user);
+    }
 
     const role = (user.role || "").toLowerCase();
     const isStaff = role === "admin" || role === "teacher" || role === "super_admin";

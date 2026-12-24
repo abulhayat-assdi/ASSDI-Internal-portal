@@ -3,6 +3,7 @@ import { withCourseContext } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { submissionAccess } from "@/lib/homeworkAccess";
 import { MAX_COMMENT_LENGTH } from "@/lib/homeworkGrading";
+import { pushStudentNotification } from "@/lib/studentNotifications";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -57,7 +58,8 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-        return await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+        let tell: (() => void) | null = null;
+        const response = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
             const sub = await tx.homeworkSubmission.findFirst({ where: { id: submissionId, courseId, deletedAt: null } });
             if (!sub) return NextResponse.json({ error: "Not found" }, { status: 404 });
             const access = await submissionAccess(tx, user, sub);
@@ -75,8 +77,19 @@ export async function POST(req: NextRequest) {
                 },
                 select: { id: true, authorUid: true, authorName: true, authorRole: true, body: true, createdAt: true },
             });
+            if (!access.isStudentOwner) {
+                tell = () =>
+                    pushStudentNotification(courseId, { userId: sub.studentUid }, {
+                        type: "comment",
+                        title: `হোমওয়ার্কে নতুন কমেন্ট: ${sub.subject}`,
+                        lines: [`${user.displayName}: ${text}`],
+                        href: `/student-dashboard/homework?submission=${encodeURIComponent(sub.id)}`,
+                    });
+            }
             return NextResponse.json(created, { status: 201 });
         });
+        (tell as (() => void) | null)?.();
+        return response;
     } catch (error) {
         console.error("[Homework comments POST]", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

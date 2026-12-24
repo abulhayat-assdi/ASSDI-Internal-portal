@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import type { AttendanceSessionKind, AttendanceStatus } from "@prisma/client";
 import { ATTENDANCE_LABELS, SESSION_KINDS, SESSION_KIND_LABELS, dhakaTime } from "@/lib/attendance";
 import { countStatuses, prefillMarks } from "@/lib/attendanceSession";
+import ProfilePhoto from "@/components/ui/ProfilePhoto";
 import {
     KIND_STYLE,
     STATUS_ORDER,
@@ -225,7 +226,12 @@ export default function RollCallEditor({
                             return (
                                 <li key={s.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-4 py-3">
                                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                                        <span className="w-12 shrink-0 text-xs font-mono text-slate-400">{s.roll}</span>
+                                        <span className="w-8 shrink-0 text-xs font-mono text-slate-400">{s.roll}</span>
+                                        <ProfilePhoto
+                                            photo={s.photo}
+                                            name={s.name}
+                                            caption={`${batchName} · রোল ${s.roll}`}
+                                        />
                                         <span className="truncate text-sm font-medium text-slate-700">{s.name}</span>
                                         {awayStatus && (
                                             <span

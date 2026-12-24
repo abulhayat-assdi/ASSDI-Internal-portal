@@ -143,8 +143,9 @@ const SQL_INJECTION_PATTERNS: SqlPattern[] = [
     { label: "' OR '1'='1 (always-true condition)", regex: /['"]\s*(?:or|and)\s+['"]?\w+['"]?\s*=\s*['"]?\w+/i },
     { label: "stacked query (; DROP/DELETE/INSERT/UPDATE/ALTER/TRUNCATE)", regex: /;\s*(?:drop|truncate|alter|delete\s+from|insert\s+into|update\s+\w+\s+set)\b/i },
     { label: "DROP TABLE/DATABASE", regex: /\bdrop\s+(?:table|database)\b/i },
-    { label: "quote followed by SQL comment ('-- / '#)", regex: /['"]\s*(?:--|#|\/\*)/ },
-    { label: "time-based injection (SLEEP/BENCHMARK/WAITFOR)", regex: /\b(?:pg_sleep|sleep|benchmark)\s*\(|\bwaitfor\s+delay\b/i },
+    // Only a comment that ends the statement: href="#", "#fff" and "--main-color" are ordinary HTML/CSS.
+    { label: "quote followed by SQL comment ('-- / '#)", regex: /['"]\s*(?:--(?:\s|$)|#\s*$)/ },
+    { label: "time-based injection (SLEEP/BENCHMARK/WAITFOR)", regex: /\bpg_sleep\s*\(|\bbenchmark\s*\(\s*\d|\b(?:and|or|select)\s+\(?\s*sleep\s*\(|\bwaitfor\s+delay\b/i },
     { label: "xp_cmdshell / information_schema", regex: /\bxp_cmdshell\b|\binformation_schema\b/i },
 ];
 

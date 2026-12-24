@@ -1,4 +1,5 @@
 import imageCompression from "browser-image-compression";
+import { uploadForm } from "@/lib/uploads/client";
 
 /**
  * Compresses an image and uploads it to the local cPanel storage via API.
@@ -34,10 +35,7 @@ export const uploadImage = async (
         if (onProgress) onProgress(10); // Start progress
 
         // 3. Upload to our local API route
-        const response = await fetch("/api/upload", {
-            method: "POST",
-            body: formData,
-        });
+        const response = await uploadForm("/api/upload", formData, { retryFinal: true });
 
         if (!response.ok) {
             const error = await response.json();

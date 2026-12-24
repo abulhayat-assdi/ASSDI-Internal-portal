@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { StudentBatchInfo, saveBatchInfo, loadAllBatchInfo, getBatchDates, updateStudentPhoto, deleteBatch } from "@/services/batchInfoService";
 import Button from "@/components/ui/Button";
+import ProfilePhoto, { PhotoFace } from "@/components/ui/ProfilePhoto";
 import { normalizeCurrentlyDoing, isStudyingFurther, currentlyDoingLabel, CURRENTLY_DOING_OPTIONS } from "@/lib/currentlyDoing";
 import BatchDatesEditor from "@/components/students/BatchDatesEditor";
 import RegistrationLockPanel from "@/components/students/RegistrationLockPanel";
@@ -44,14 +44,6 @@ function BatchDateLine({ label, date }: { label: string; date?: string | null })
             <dd className="font-medium text-gray-800"><BatchDateText date={date} /></dd>
         </div>
     );
-}
-
-function toDriveImg(url: string): string {
-    if (url && url.includes("drive.google.com") && url.includes("/d/")) {
-        const id = url.split("/d/")[1].split("/")[0];
-        return `https://drive.google.com/thumbnail?id=${id}&sz=w400`;
-    }
-    return url;
 }
 
 type IconProps = React.SVGProps<SVGSVGElement>;
@@ -682,7 +674,7 @@ export default function AllBatchInfoPage() {
                 salary: Number(row.salary) || 0
             }));
 
-            await saveBatchInfo(newBatchName, cleanData, isAddingRunningBatch ? "Running" : "Completed");
+            await saveBatchInfo(newBatchName, cleanData, isAddingRunningBatch ? "Running" : "Completed", undefined, !isEditingExisting);
             await fetchData();
             setIsAddModalOpen(false);
             setIsEditingExisting(false);
@@ -781,13 +773,14 @@ export default function AllBatchInfoPage() {
                     };
                 });
 
-                await saveBatchInfo(newBatchName, cleanData, "Completed", new Date());
+                await saveBatchInfo(newBatchName, cleanData, "Completed", new Date(), !isEditingExisting);
                 await fetchData();
                 setIsAddModalOpen(false);
                 setIsEditingExisting(false);
             } catch (error) {
                 console.error(error);
-                alert("Failed to complete batch. Please check console for details.");
+                const reason = error instanceof Error ? error.message : "";
+                alert(`Failed to complete batch.${reason ? `\n\n${reason}` : ""}`);
             } finally {
                 setIsAdding(false);
             }
@@ -1033,9 +1026,11 @@ export default function AllBatchInfoPage() {
                             {/* Preview */}
                             <div className="flex justify-center">
                                 {photoInputUrl.trim() ? (
-                                    <div className="w-24 h-24 rounded-full overflow-hidden relative border-4 border-emerald-200 shadow-md">
-                                        <Image src={toDriveImg(photoInputUrl.trim())} alt="Preview" fill sizes="96px" className="object-cover" />
-                                    </div>
+                                    <PhotoFace
+                                        photo={photoInputUrl}
+                                        name={photoEditStudent.name}
+                                        className="h-24 w-24 rounded-full border-4 border-emerald-200 text-2xl shadow-md"
+                                    />
                                 ) : (
                                     <div className="w-24 h-24 rounded-full bg-gray-100 border-4 border-dashed border-gray-300 flex items-center justify-center">
                                         <svg className="w-10 h-10 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1401,24 +1396,38 @@ export default function AllBatchInfoPage() {
                                             className={idx % 2 === 0 ? "bg-white hover:bg-gray-50 transition-colors" : "bg-[#f9fafb] hover:bg-gray-50 transition-colors"}
                                         >
                                             <td className="px-4 py-3 border-b border-gray-200 text-center w-16 md:sticky md:left-0 md:z-[5] bg-inherit">
-                                                <button
-                                                    onClick={() => { setPhotoEditStudent(student); setPhotoInputUrl(student.photo || ""); }}
-                                                    className="mx-auto block"
-                                                    title="Edit photo"
-                                                >
-                                                    {student.photo ? (
-                                                        <div className="w-9 h-9 rounded-full overflow-hidden relative border-2 border-emerald-200 mx-auto">
-                                                            <Image src={toDriveImg(student.photo)} alt={student.name} fill sizes="36px" className="object-cover" />
-                                                        </div>
-                                                    ) : (
+                                                {student.photo ? (
+                                                    <span className="flex justify-center">
+                                                        <ProfilePhoto
+                                                            photo={student.photo}
+                                                            name={student.name}
+                                                            caption={`${student.batchName} · Roll ${student.roll}`}
+                                                            className="h-9 w-9 rounded-full border-2 border-emerald-200 text-xs"
+                                                            actions={(close) => (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => { close(); setPhotoEditStudent(student); setPhotoInputUrl(student.photo || ""); }}
+                                                                    className="min-h-11 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                                                                >
+                                                                    Edit photo
+                                                                </button>
+                                                            )}
+                                                        />
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        onClick={() => { setPhotoEditStudent(student); setPhotoInputUrl(""); }}
+                                                        className="mx-auto block"
+                                                        title="Add photo"
+                                                    >
                                                         <div className="w-9 h-9 rounded-full bg-gray-100 border-2 border-dashed border-gray-300 flex items-center justify-center mx-auto hover:border-[#059669] hover:bg-emerald-50 transition-colors">
                                                             <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" />
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z" />
                                                             </svg>
                                                         </div>
-                                                    )}
-                                                </button>
+                                                    </button>
+                                                )}
                                             </td>
                                             <td className="px-4 py-3 text-sm text-gray-900 border-b border-gray-200 w-20 md:sticky md:left-16 md:z-[5] bg-inherit">{student.roll}</td>
                                             <td className="px-4 py-3 text-sm text-gray-900 font-semibold border-b border-gray-200 w-40 md:sticky md:left-[144px] md:z-[5] bg-inherit">{student.name}</td>

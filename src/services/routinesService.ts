@@ -2,6 +2,8 @@
 // routinesService — per-batch routine IMAGE (one image per batch)
 // ============================================================
 
+import { uploadForm } from "@/lib/uploads/client";
+
 export interface BatchRoutine {
     id: string;
     batchName: string;
@@ -49,7 +51,7 @@ export const uploadRoutineImage = async (batchName: string, file: File): Promise
     fd.append("file", file);
     fd.append("folder", "routines");
 
-    const up = await fetch("/api/upload", { method: "POST", body: fd });
+    const up = await uploadForm("/api/upload", fd, { retryFinal: true });
     const upData = await up.json();
     if (!up.ok) throw new Error(upData.error || "File upload failed.");
 

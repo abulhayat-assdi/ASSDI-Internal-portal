@@ -3,6 +3,7 @@ import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { getSessionUser, isAdmin } from "@/lib/auth";
 import { checkUserQuota, verifyFileSignature } from "@/lib/uploadGuard";
+import { readUploadForm } from "@/lib/uploads/server";
 
 // image/svg+xml is deliberately absent: an SVG is a script-bearing document,
 // and these files are served from the portal's own origin.
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-        const formData = await req.formData();
+        const formData = await readUploadForm(req, user.id);
         const file = formData.get("file") as File;
         const folder = (formData.get("folder") as string) || "images/instructors";
 

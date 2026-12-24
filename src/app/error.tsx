@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reloadIfStaleVersion } from "@/lib/staleVersion";
 import Button from "@/components/ui/Button";
 
 export default function GlobalError({
@@ -11,6 +12,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
+    if (reloadIfStaleVersion(error)) return;
     // Log the error to an error reporting service like Sentry here
     console.error("Global app error caught:", error);
   }, [error]);

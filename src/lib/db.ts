@@ -41,14 +41,21 @@ export interface CourseContext {
   isSuperAdmin: boolean;
 }
 
+/**
+ * Prisma waits only 2 s for a free connection by default. In a busy moment
+ * that failed the session check too, which looks like being logged out
+ * ("Unauthorized", "Forbidden"). Queueing a little longer is better than failing.
+ */
+const TX_DEFAULTS = { maxWait: 10_000, timeout: 15_000 };
+
 export async function withCourseContext<T>(
   ctx: CourseContext,
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   options?: { timeout?: number; maxWait?: number }
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.is_super_admin', ${ctx.isSuperAdmin ? 'true' : 'false'}, true)`;
-    await tx.$executeRaw`SELECT set_config('app.current_course_id', ${ctx.courseId ?? ''}, true)`;
+    // One statement: this runs before every course-scoped query in the portal.
+    await tx.$executeRaw`SELECT set_config('app.is_super_admin', ${ctx.isSuperAdmin ? 'true' : 'false'}, true), set_config('app.current_course_id', ${ctx.courseId ?? ''}, true)`;
     return fn(tx);
-  }, options);
+  }, { ...TX_DEFAULTS, ...options });
 }

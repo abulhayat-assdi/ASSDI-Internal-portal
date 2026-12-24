@@ -10,6 +10,7 @@ import {
     validateStudentChanges,
 } from "@/lib/studentProfileFields";
 import { applyStudentChanges, RollClashError } from "@/lib/studentIdentity";
+import { pushStudentNotification } from "@/lib/studentNotifications";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -217,9 +218,19 @@ export async function PATCH(req: NextRequest) {
                         adminNote: action === "reject" ? body.adminNote?.trim() || null : null,
                     },
                 });
-                return { ok: true as const, afterCommit };
+                return { ok: true as const, afterCommit, studentUid: request.studentUid };
             });
             if (outcome.ok && outcome.afterCommit) await outcome.afterCommit();
+            if (outcome.ok) {
+                const note = action === "reject" ? body.adminNote?.trim() : "";
+                pushStudentNotification(courseId, { userId: outcome.studentUid }, {
+                    type: "profile",
+                    title: action === "approve" ? "প্রোফাইল সংশোধনের আবেদন মঞ্জুর হয়েছে" : "প্রোফাইল সংশোধনের আবেদন নাকচ হয়েছে",
+                    lines: [note && `মন্তব্য: ${note}`],
+                    href: "/student-dashboard/profile",
+                    refKey: `profile:${id}`,
+                });
+            }
             results.push({ id, ok: outcome.ok, error: outcome.ok ? undefined : outcome.error });
         } catch (error) {
             console.error("[UpdateRequest PATCH]", id, error);

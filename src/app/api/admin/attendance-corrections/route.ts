@@ -59,9 +59,20 @@ export async function GET(req: NextRequest) {
             }),
             tx.attendanceCorrectionRequest.count({ where: { courseId, status: "PENDING" } }),
         ]);
+        // A student may apply again after a rejection: show the reviewer what was said last time.
+        const rejected = requests.length
+            ? await tx.attendanceCorrectionRequest.findMany({
+                  where: { courseId, status: "REJECTED", sessionId: { in: [...new Set(requests.map((r) => r.sessionId))] } },
+                  orderBy: { createdAt: "desc" },
+                  select: { sessionId: true, studentId: true, createdAt: true, reviewNote: true, reviewedByName: true },
+              })
+            : [];
         // A day can hold several sessions: say which one each request is about.
         const out = requests.map(({ session, ...r }) => ({
             ...r,
+            earlierRejections: rejected
+                .filter((x) => x.sessionId === r.sessionId && x.studentId === r.studentId && x.createdAt < r.createdAt)
+                .map(({ reviewNote, reviewedByName }) => ({ reviewNote, reviewedByName })),
             kind: session?.kind ?? null,
             subject: session?.subject ?? null,
             takenAt: session?.takenAt ?? null,
@@ -160,6 +171,7 @@ export async function PATCH(req: NextRequest) {
         // The student asked and is waiting on the answer — tell them, without
         // making the reviewer wait on the mail server.
         notifyStudentOfAttendanceCorrection({
+            sessionId: result.request.sessionId,
             courseId,
             batchName: result.request.batchName,
             roll: result.request.roll,

@@ -5,6 +5,7 @@ import StudentWorkspace from "./StudentWorkspace";
 import FilePicker from "./FilePicker";
 import FgdLines, { cleanFgdLines } from "./FgdLines";
 import Link from "next/link";
+import { uploadForm } from "@/lib/uploads/client";
 import { APP_DOWNLOAD_PAGE, asmApp, useAppTracking } from "@/lib/tracking/client";
 import {
   Children,
@@ -781,10 +782,7 @@ export default function IncubationApp({
     form.set("file", file);
     form.set("programId", programId);
     form.set("teamId", teamId);
-    const r = await fetch("/api/incubation/files", {
-        method: "POST",
-        body: form,
-      }),
+    const r = await uploadForm("/api/incubation/files", form),
       d = await r.json();
     if (!r.ok) throw Error(d.error);
     return d;

@@ -42,6 +42,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const batchNames = quiz.batchNames as string[];
     notifyStudentsOfQuizResults({
+        quizId: quiz.id,
+        batchNames,
         courseId,
         batchName: batchNames.length === 1 ? batchNames[0] : "all",
         quizTitle: quiz.title,

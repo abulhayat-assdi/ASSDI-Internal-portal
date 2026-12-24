@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { uploadForm } from "@/lib/uploads/client";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
@@ -53,7 +54,7 @@ export default function RichTextEditor({
             formData.append("file", file);
             formData.append("category", uploadCategory);
             try {
-                const res = await fetch("/api/storage/upload", { method: "POST", body: formData });
+                const res = await uploadForm("/api/storage/upload", formData, { retryFinal: true });
                 const data = await res.json();
                 if (res.ok && data.fileUrl) {
                     editor.chain().focus().setImage({ src: data.fileUrl }).run();

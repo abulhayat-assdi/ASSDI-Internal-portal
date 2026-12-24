@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin } from "@/lib/auth";
 import { notifyStudentsOfAssignment } from "@/lib/notifications";
+import { pushStudentNotification, removeStudentNotifications } from "@/lib/studentNotifications";
 import { logHomeworkActivity } from "@/lib/homeworkLog";
 import { formatDeadline, isHomeworkClosed, normalizeDeadlineTime, todayInDhaka } from "@/lib/homeworkDeadline";
 import { formatMarks, parseTotalMarks, submissionsOverTotal } from "@/lib/homeworkGrading";
@@ -137,12 +138,14 @@ export async function POST(req: NextRequest) {
         });
 
         notifyStudentsOfAssignment({
+            id: assignment.id,
             courseId,
             title: assignment.title,
             batchName: assignment.batchName,
             deadlineDate: assignment.deadlineDate,
             deadlineTime: assignment.deadlineTime,
             teacherName: assignment.teacherName,
+            totalMarks: assignment.marksEnabled ? assignment.totalMarks : null,
         });
 
         return NextResponse.json(assignment, { status: 201 });
@@ -185,7 +188,8 @@ export async function PATCH(req: NextRequest) {
             // turning it back on restores them.
         }
 
-        return await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+        let deadlineMoved = false;
+        const response = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
             const existing = await tx.homeworkAssignment.findUnique({ where: { id, courseId } });
             if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
             const isOwner = existing.teacherUid === user.id;
@@ -211,6 +215,7 @@ export async function PATCH(req: NextRequest) {
             const changes: string[] = [];
             if (assignment.title !== existing.title) changes.push(`title "${existing.title}" → "${assignment.title}"`);
             if (assignment.deadlineDate !== existing.deadlineDate || assignment.deadlineTime !== existing.deadlineTime) {
+                deadlineMoved = true;
                 changes.push(`deadline ${formatDeadline(existing.deadlineDate, existing.deadlineTime)} → ${formatDeadline(assignment.deadlineDate, assignment.deadlineTime)}`);
             }
             if (assignment.batchName !== existing.batchName) changes.push(`batch ${existing.batchName} → ${assignment.batchName}`);
@@ -226,6 +231,17 @@ export async function PATCH(req: NextRequest) {
             });
             return NextResponse.json(assignment);
         });
+        if (deadlineMoved && response.ok) {
+            const assignment = await response.clone().json();
+            pushStudentNotification(courseId, { batchNames: assignment.batchName === "all" ? "all" : [assignment.batchName] }, {
+                type: "homework",
+                title: `হোমওয়ার্ক জমার সময় বদলেছে: ${assignment.title}`,
+                lines: [`নতুন শেষ সময়: ${formatDeadline(assignment.deadlineDate, assignment.deadlineTime)}`],
+                href: "/student-dashboard/homework",
+                refKey: `homework:${assignment.id}`,
+            });
+        }
+        return response;
     } catch (error) {
         console.error("[Assignments PATCH]", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
@@ -253,6 +269,7 @@ export async function DELETE(req: NextRequest) {
             return NextResponse.json({ error: "Only the owner can delete this assignment." }, { status: 403 });
         }
         await tx.homeworkAssignment.delete({ where: { id, courseId } });
+        await removeStudentNotifications(tx, courseId, `homework:${id}`);
         await logHomeworkActivity(tx, user, {
             action: "HOMEWORK_ASSIGNMENT_DELETED",
             targetType: "homework_assignment",

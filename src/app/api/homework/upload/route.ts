@@ -5,6 +5,7 @@ import { existsSync } from "fs";
 import { getSessionUser } from "@/lib/auth";
 import { getStorageBase } from "@/lib/fileAccess";
 import { checkUserQuota, verifyHomeworkFile } from "@/lib/uploadGuard";
+import { readUploadForm } from "@/lib/uploads/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
     }
 
   try {
-    const formData = await request.formData();
+    const formData = await readUploadForm(request, user.id);
     const file = formData.get("file") as File;
 
     if (!file) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, isTeacherOrAdmin, type JWTPayload } from "@/lib/auth";
 import { notifyStudentsOfNotice } from "@/lib/notifications";
+import { removeStudentNotifications } from "@/lib/studentNotifications";
 import { ALL_BATCHES, normalizeNoticeBatch, studentNoticeBatchFilter } from "@/lib/studentNoticeScope";
 
 export const dynamic = "force-dynamic";
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest) {
         // Mail goes out after the notice is safely stored, and never blocks
         // the response — see @/lib/notifications. Only the target batch is mailed.
         notifyStudentsOfNotice({
+            id: notice.id,
             courseId,
             batchName: notice.batchName,
             title: notice.title,
@@ -180,9 +182,10 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
     try {
-        await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-            tx.studentNotice.delete({ where: { id, courseId } })
-        );
+        await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+            await tx.studentNotice.delete({ where: { id, courseId } });
+            await removeStudentNotifications(tx, courseId, `notice:${id}`);
+        });
         return NextResponse.json({ success: true });
     } catch (error) {
         console.error("[Student-notices DELETE]", error);

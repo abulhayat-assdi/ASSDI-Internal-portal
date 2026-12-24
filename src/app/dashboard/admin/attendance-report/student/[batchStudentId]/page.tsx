@@ -14,6 +14,7 @@ import {
 } from "@/lib/attendance";
 import { formatMinutes, sessionLabel, type TopicRow } from "@/lib/attendanceReport";
 import { exportSheetsToXlsx } from "@/lib/exportRows";
+import ProfilePhoto from "@/components/ui/ProfilePhoto";
 import type { AttendanceCorrectionStatus, AttendanceSessionKind, AttendanceStatus } from "@prisma/client";
 import type { DailyAttendancePoint } from "@/components/attendance/StudentAttendanceChart";
 
@@ -362,18 +363,12 @@ function DetailView() {
 
             {/* Identity */}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 flex flex-wrap items-center gap-5 print-break">
-                {student.photo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                        src={student.photo}
-                        alt={student.name}
-                        className="w-20 h-20 rounded-xl object-cover border border-slate-200"
-                    />
-                ) : (
-                    <div className="w-20 h-20 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-2xl font-bold">
-                        {student.name.slice(0, 1)}
-                    </div>
-                )}
+                <ProfilePhoto
+                    photo={student.photo}
+                    name={student.name}
+                    caption={`${student.batchName} · রোল ${student.roll}`}
+                    className="h-20 w-20 rounded-full border border-slate-200 text-2xl"
+                />
                 <div className="flex-1 min-w-[12rem]">
                     <h1 className="text-2xl font-bold text-slate-800">{student.name}</h1>
                     <p className="text-sm text-slate-500 mt-0.5">

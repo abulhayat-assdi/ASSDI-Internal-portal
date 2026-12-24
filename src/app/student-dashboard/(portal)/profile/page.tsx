@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
+import MyPhoto from "@/components/students/MyPhoto";
 import { StudentBatchInfo } from "@/services/batchInfoService";
 import {
     submitUpdateRequest,
@@ -21,14 +21,6 @@ import {
     isEnglishName,
     tidyName,
 } from "@/lib/studentProfileFields";
-
-function toDriveImg(url: string): string {
-    if (url && url.includes("drive.google.com") && url.includes("/d/")) {
-        const id = url.split("/d/")[1].split("/")[0];
-        return `https://drive.google.com/thumbnail?id=${id}&sz=w400`;
-    }
-    return url;
-}
 
 type FormState = Record<StudentEditableField, string>;
 
@@ -301,13 +293,10 @@ export default function StudentProfilePage() {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                 <div className="bg-gradient-to-r from-[#1e3a5f] to-[#2d5278] p-4 sm:p-6 text-white flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-                        <div className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 rounded-full bg-white/20 border-2 border-white/40 flex items-center justify-center text-3xl font-black shadow-inner overflow-hidden relative">
-                            {userProfile?.profileImageUrl ? (
-                                <Image src={toDriveImg(userProfile.profileImageUrl)} alt={userProfile.displayName || ""} fill sizes="64px" className="object-cover" />
-                            ) : (
-                                (studentData?.name || userProfile?.displayName)?.charAt(0).toUpperCase() || "?"
-                            )}
-                        </div>
+                        <MyPhoto
+                            name={studentData?.name || userProfile?.displayName || "?"}
+                            className="h-14 w-14 rounded-full border-2 border-white/40 text-xl sm:h-16 sm:w-16"
+                        />
                         <div className="min-w-0">
                             <h2 className="text-xl sm:text-2xl font-bold no-gradient text-white break-words">{studentData?.name || userProfile?.displayName}</h2>
                             <p className="text-blue-200 text-sm mt-0.5 no-gradient break-all">{userProfile?.email}</p>

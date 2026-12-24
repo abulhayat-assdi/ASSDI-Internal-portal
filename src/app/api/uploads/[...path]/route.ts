@@ -6,6 +6,7 @@ import {
     isPublicStoredPath,
     normalizeStoredPath,
     resolveStoredFile,
+    STUDENT_PHOTOS_PREFIX,
     servingHeadersFor,
 } from "@/lib/fileAccess";
 import { streamFileResponse } from "@/lib/fileStream";
@@ -61,7 +62,11 @@ export async function GET(
         // students behind one school NAT would otherwise swap documents.
         "Cache-Control": decision.isPublic
             ? "public, max-age=31536000, immutable"
-            : "private, no-store",
+            // A new profile photo gets a new name, and a roll call shows a whole
+            // batch of them: let the viewer's own browser keep them for a while.
+            : relPath.startsWith(STUDENT_PHOTOS_PREFIX)
+              ? "private, max-age=3600"
+              : "private, no-store",
         "X-Content-Type-Options": "nosniff",
     });
 }

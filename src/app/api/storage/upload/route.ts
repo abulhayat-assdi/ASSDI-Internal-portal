@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import { getSessionUserFromRequestOrBearer } from "@/lib/auth";
 import { checkUserQuota, verifyFileSignature, verifyHomeworkFile } from "@/lib/uploadGuard";
+import { UploadIncompleteError, oncePerRequest, readUploadForm } from "@/lib/uploads/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-        const formData = await request.formData();
+        const formData = await readUploadForm(request, sessionUser.id);
         const file = formData.get("file") as File;
         const category = (formData.get("category") as string) || "resource";
         const subPath = formData.get("path") as string;
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
             // landing pages): it is content-scanned below and served back from
             // a sandboxed, script-isolated response (see /api/file).
         ]);
-        const HOMEWORK_ONLY_EXTENSIONS = new Set([".html", ".htm", ".svg"]);
+        const HOMEWORK_ONLY_EXTENSIONS = new Set([".html", ".htm", ".svg", ".md", ".markdown"]);
 
         const ext = path.extname(file.name).toLowerCase();
         // Staff (teacher/admin) may also add .html/.htm to the resource library.
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
         if (!allowedHere) {
             return NextResponse.json(
                 {
-                    error: `এই ফাইল টাইপ গ্রহণযোগ্য নয় (${ext || "no extension"})। অনুমোদিত: ছবি, PDF, Word, Excel, PowerPoint, ZIP${htmlAllowedHere ? ", HTML, SVG" : ""}।`,
+                    error: `এই ফাইল টাইপ গ্রহণযোগ্য নয় (${ext || "no extension"})। অনুমোদিত: ছবি, PDF, Word, Excel, PowerPoint, ZIP${htmlAllowedHere ? ", HTML, SVG, Markdown (.md)" : ""}।`,
                 },
                 { status: 400 }
             );
@@ -114,18 +115,24 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: quotaError }, { status: 413 });
         }
 
-        fs.writeFileSync(absolutePath, buffer);
+        // The browser resends this request when it never saw the answer.
+        const save = async () => {
+            await fs.promises.writeFile(absolutePath, buffer);
+            console.log(`[Upload] ${category} saved → ${absolutePath}`);
+            return { success: true, fileUrl: `/${storagePath}`, storagePath, fileName: file.name };
+        };
+        const requestId = formData.get("requestId");
+        const result =
+            typeof requestId === "string" && requestId
+                ? await oncePerRequest(`${sessionUser.id}:${requestId}`, save)
+                : await save();
 
-        console.log(`[Upload] ${category} saved → ${absolutePath}`);
-
-        return NextResponse.json({
-            success: true,
-            fileUrl: `/${storagePath}`,
-            storagePath,
-            fileName: file.name,
-        });
+        return NextResponse.json(result);
 
     } catch (error) {
+        if (error instanceof UploadIncompleteError) {
+            return NextResponse.json({ error: error.message }, { status: 409 });
+        }
         const msg = error instanceof Error ? error.message : String(error);
         console.error("[Upload] Error:", msg);
         return NextResponse.json({ error: `Upload failed: ${msg}` }, { status: 500 });

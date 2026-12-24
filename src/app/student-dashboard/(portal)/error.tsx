@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reloadIfStaleVersion } from '@/lib/staleVersion';
 import Button from '@/components/ui/Button';
 
 export default function Error({
@@ -11,6 +12,7 @@ export default function Error({
     reset: () => void;
 }) {
     useEffect(() => {
+        if (reloadIfStaleVersion(error)) return;
         console.error('Student Dashboard Error:', error);
     }, [error]);
 

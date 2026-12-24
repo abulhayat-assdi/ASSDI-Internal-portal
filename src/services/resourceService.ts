@@ -2,6 +2,8 @@
 // resourceService — All Firebase calls replaced with API calls
 // ============================================================
 
+import { uploadForm, errorMessage } from "@/lib/uploads/client";
+
 export interface Resource {
     id: string;
     title: string;
@@ -22,42 +24,23 @@ export interface Resource {
  * Upload a resource file via the storage API.
  * Session cookie is sent automatically — no Firebase ID token needed.
  */
-export const uploadResourceFile = (
+export const uploadResourceFile = async (
     file: File,
     category: string,
     onProgress?: (progress: number) => void
 ): Promise<{ fileUrl: string; storagePath: string; fileName: string }> => {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("category", "resource");
-        formData.append("path", category.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 40));
+    const form = new FormData();
+    form.append("file", file);
+    form.append("category", "resource");
+    form.append("path", category.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 40));
 
-        xhr.upload.addEventListener("progress", (event) => {
-            if (event.lengthComputable && onProgress) {
-                onProgress(Math.round((event.loaded / event.total) * 100));
-            }
-        });
-
-        xhr.addEventListener("load", () => {
-            if (xhr.status >= 200 && xhr.status < 300) {
-                try {
-                    const response = JSON.parse(xhr.responseText);
-                    resolve({ fileUrl: response.fileUrl, storagePath: response.storagePath, fileName: response.fileName });
-                } catch {
-                    reject(new Error("Failed to parse upload response"));
-                }
-            } else {
-                reject(new Error(xhr.responseText || "Upload failed"));
-            }
-        });
-
-        xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
-        xhr.open("POST", "/api/storage/upload");
-        // Cookie sent automatically — no auth header needed
-        xhr.send(formData);
+    const res = await uploadForm("/api/storage/upload", form, {
+        onProgress: (f) => onProgress?.(Math.round(f * 100)),
+        retryFinal: true,
     });
+    if (!res.ok) throw new Error(await errorMessage(res, "Upload failed"));
+    const { fileUrl, storagePath, fileName } = await res.json();
+    return { fileUrl, storagePath, fileName };
 };
 
 export const deleteResourceFile = async (storagePath: string): Promise<void> => {

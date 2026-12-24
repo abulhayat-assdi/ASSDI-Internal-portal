@@ -1,9 +1,9 @@
 "use client";
 
-import { getInitials } from "@/lib/utils";
 import { useEffect, useState } from "react";
-import Image from "next/image";
-import { getImageUrl as libGetImageUrl } from "@/lib/getImageUrl";
+import ProfilePhoto from "@/components/ui/ProfilePhoto";
+import MyPhoto from "@/components/students/MyPhoto";
+import StudentNotificationBell from "@/components/notifications/StudentNotificationBell";
 
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -47,15 +47,6 @@ function getEnglishDateTime(date: Date): string {
     });
 }
 
-// Helper to get direct image URL from Google Drive link
-const getGoogleDriveThumbnailUrl = (url: string) => {
-    if (url && url.includes("drive.google.com") && url.includes("/d/")) {
-        const id = url.split("/d/")[1].split("/")[0];
-        return `https://drive.google.com/thumbnail?id=${id}&sz=w1000`;
-    }
-    return url;
-};
-
 interface NavbarProps {
     /** "student": no floating hamburger to make room for (the bottom tab bar replaces it). */
     variant?: "student";
@@ -95,10 +86,9 @@ export default function Navbar({ variant }: NavbarProps = {}) {
     };
 
     // Resolve profile image from: Firestore -> Google Auth -> Static Mapping
-    const rawProfileImage = userProfile?.profileImageUrl || user?.profileImageUrl || (displayName && TEACHER_IMAGE_MAPPING[displayName]);
-    
-    // Final image URL (handles local paths like instructors/abul-hayat.jpg and Google Drive)
-    const profileImage = rawProfileImage ? libGetImageUrl(getGoogleDriveThumbnailUrl(rawProfileImage)) : null;
+    const profileImage = userProfile?.profileImageUrl || user?.profileImageUrl || (displayName && TEACHER_IMAGE_MAPPING[displayName]);
+    const isStudent = userProfile?.role === "student";
+    const photoClass = "h-10 w-10 rounded-full border border-gray-100 text-sm";
 
     return (
         <nav className="h-16 bg-white border-b border-[#e5e7eb] fixed top-0 left-0 lg:left-64 right-0 z-30">
@@ -119,6 +109,8 @@ export default function Navbar({ variant }: NavbarProps = {}) {
                         <span className="text-[#1e3a8a] font-bold text-xs xl:text-sm tracking-wide whitespace-nowrap">{currentDateTime.english}</span>
                     </div>
 
+                    {isStudent && <StudentNotificationBell />}
+
                     {/* User Profile */}
                     <div className="flex items-center gap-3">
                         <div className="text-right hidden sm:block min-w-0">
@@ -127,19 +119,11 @@ export default function Navbar({ variant }: NavbarProps = {}) {
                             </p>
                             <p className="text-xs text-[#6b7280]">{roleCapitalized}</p>
                         </div>
-                        <div className="w-10 h-10 shrink-0 rounded-full bg-gradient-to-br from-[#059669] to-[#10b981] flex items-center justify-center text-white font-bold text-sm overflow-hidden relative border border-gray-100">
-                            {profileImage ? (
-                                <Image
-                                    src={profileImage}
-                                    alt={displayName}
-                                    fill
-                                    sizes="40px"
-                                    className="object-cover"
-                                />
-                            ) : (
-                                <span>{getInitials(displayName)}</span>
-                            )}
-                        </div>
+                        {isStudent ? (
+                            <MyPhoto className={photoClass} name={displayName} />
+                        ) : (
+                            <ProfilePhoto photo={profileImage} name={displayName} caption={roleCapitalized} className={photoClass} />
+                        )}
                     </div>
                 </div>
             </div>

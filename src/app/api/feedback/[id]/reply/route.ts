@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withCourseContext } from "@/lib/db";
 import { getSessionUser, hasRequiredPermission, isTeacherOrAdmin } from "@/lib/auth";
 import { MAX_FEEDBACK_REPLY_LENGTH } from "@/lib/feedbackFiles";
+import { pushStudentNotification, removeStudentNotifications } from "@/lib/studentNotifications";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,9 +28,12 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
             return NextResponse.json({ error: `The reply can be at most ${MAX_FEEDBACK_REPLY_LENGTH} characters.` }, { status: 400 });
         }
 
+        // Read here for the notification only; it never goes back to staff (feedback is anonymous).
+        let studentUid: string | null = null;
         const item = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
-            const existing = await tx.feedback.findFirst({ where: { id, courseId }, select: { isRead: true } });
+            const existing = await tx.feedback.findFirst({ where: { id, courseId }, select: { isRead: true, studentUid: true } });
             if (!existing) return null;
+            studentUid = existing.studentUid;
             const now = new Date();
             return tx.feedback.update({
                 where: { id, courseId },
@@ -45,6 +49,15 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
             });
         });
         if (!item) return NextResponse.json({ error: "Feedback not found." }, { status: 404 });
+        if (studentUid) {
+            pushStudentNotification(courseId, { userId: studentUid }, {
+                type: "feedback",
+                title: "আপনার ফিডব্যাকের উত্তর এসেছে",
+                lines: [text],
+                href: "/student-dashboard/feedback",
+                refKey: `feedback:${id}`,
+            });
+        }
         return NextResponse.json(item);
     } catch (error) {
         console.error("[Feedback Reply PUT]", error);
@@ -61,12 +74,13 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
     const courseId = user.courseId;
     const { id } = await params;
 
-    const { count } = await withCourseContext({ courseId, isSuperAdmin: false }, (tx) =>
-        tx.feedback.updateMany({
+    const { count } = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
+        await removeStudentNotifications(tx, courseId, `feedback:${id}`);
+        return tx.feedback.updateMany({
             where: { id, courseId },
             data: { replyText: null, repliedAt: null, repliedByUid: null, repliedByName: null, replySeenAt: null },
-        })
-    );
+        });
+    });
     if (!count) return NextResponse.json({ error: "Feedback not found." }, { status: 404 });
     return NextResponse.json({ success: true });
 }

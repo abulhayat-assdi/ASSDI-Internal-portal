@@ -33,6 +33,8 @@ interface CorrectionRequest {
     reviewedByName: string | null;
     reviewNote: string | null;
     createdAt: string;
+    /** Rejections of the same student's earlier requests for this session, newest first. */
+    earlierRejections: { reviewNote: string | null; reviewedByName: string | null }[];
 }
 
 type Filter = AttendanceCorrectionStatus | "ALL";
@@ -206,6 +208,15 @@ export default function AttendanceRequestsPage() {
                                 {r.reason}
                             </p>
 
+                            {r.earlierRejections.length > 0 && (
+                                <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 break-words">
+                                    🔁 পুনরায় আবেদন — আগে {r.earlierRejections.length} বার নাকচ হয়েছে
+                                    {r.earlierRejections[0].reviewNote
+                                        ? `। আগের মন্তব্য: ${r.earlierRejections[0].reviewNote}`
+                                        : ""}
+                                </p>
+                            )}
+
                             <p className="text-xs text-slate-400">
                                 আবেদন: {submittedOn(r.createdAt)}
                                 {r.status !== "PENDING" && r.reviewedByName ? ` · সিদ্ধান্ত: ${r.reviewedByName}` : ""}
@@ -240,7 +251,7 @@ export default function AttendanceRequestsPage() {
                                         value={notes[r.id] ?? ""}
                                         onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
                                         maxLength={300}
-                                        placeholder="মন্তব্য (ঐচ্ছিক) — ছাত্র দেখতে পাবে"
+                                        placeholder="মন্তব্য (ঐচ্ছিক) — নাকচ করলে কারণ লিখুন, ছাত্র দেখতে পাবে"
                                         className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                     />
                                     <button

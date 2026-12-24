@@ -1,17 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Image from "next/image";
+import { PhotoFace } from "@/components/ui/ProfilePhoto";
 import { useAuth } from "@/contexts/AuthContext";
 import { getStudentResult, ExamResult } from "@/services/resultService";
-
-function toDriveImg(url: string): string {
-    if (url && url.includes("drive.google.com") && url.includes("/d/")) {
-        const id = url.split("/d/")[1].split("/")[0];
-        return `https://drive.google.com/thumbnail?id=${id}&sz=w400`;
-    }
-    return url;
-}
 
 const FIXED_SUBJECTS: { key: string; label: string }[] = [
     { key: "sales", label: "Sales" },
@@ -106,13 +98,7 @@ export default function StudentResultsPage() {
                         <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-50 rounded-full opacity-50 -translate-y-1/2 translate-x-1/3"></div>
                         <div className="w-16 h-16 sm:w-24 sm:h-24 bg-emerald-50 rounded-full flex items-center justify-center shrink-0 border-4 border-white shadow-sm relative z-10 overflow-hidden">
                             {userProfile?.profileImageUrl ? (
-                                <Image
-                                    src={toDriveImg(userProfile.profileImageUrl)}
-                                    alt={result!.name}
-                                    fill
-                                    sizes="96px"
-                                    className="object-cover"
-                                />
+                                <PhotoFace photo={userProfile.profileImageUrl} name={result!.name} className="h-full w-full text-xl" />
                             ) : (
                                 <UserCircleIcon className="w-11 h-11 sm:w-16 sm:h-16 text-[#059669]" />
                             )}
