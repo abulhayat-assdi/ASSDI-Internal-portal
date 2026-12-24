@@ -37,15 +37,6 @@ function BatchDateText({ date }: { date?: string | null }) {
     return date ? <time dateTime={date}>{batchDateFormatter.format(batchDateToUtc(date))}</time> : <>—</>;
 }
 
-function BatchDateLine({ label, date }: { label: string; date?: string | null }) {
-    return (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-            <dt className="text-xs text-gray-500">{label}</dt>
-            <dd className="whitespace-nowrap text-sm font-bold text-teal-700"><BatchDateText date={date} /></dd>
-        </div>
-    );
-}
-
 type IconProps = React.SVGProps<SVGSVGElement>;
 
 // Inline SVG icons (retained from previous design)
@@ -217,6 +208,18 @@ const STUDENT_TABLE_WIDTH = STUDENT_TABLE_COLUMNS.reduce((sum, c) => sum + c.wid
 
 const FROZEN_GRID_KEYS = ["__row", "roll", "name"];
 const MIN_GRID_COL_WIDTH = 56;
+
+/** One figure in its own box; every overview card is built from these, so all figures line up. */
+function StatBox({ label, value, tone, small }: { label?: string; value: React.ReactNode; tone?: string; small?: boolean }) {
+    return (
+        <div className="flex h-16 min-w-0 flex-col items-center justify-center rounded-xl border border-gray-100 bg-gray-50 px-1 text-center">
+            {label && <p className="text-xs leading-4 text-gray-500">{label}</p>}
+            <p className={`max-w-full break-words font-bold tabular-nums ${small ? "text-sm leading-6" : label ? "text-xl leading-7" : "text-2xl"} ${tone ?? ""}`}>
+                {value}
+            </p>
+        </div>
+    );
+}
 
 export default function AllBatchInfoPage() {
     const confirm = useConfirm();
@@ -1193,8 +1196,8 @@ export default function AllBatchInfoPage() {
                                     key={stat.label}
                                     className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-md"
                                 >
-                                    <div className="flex items-start justify-between gap-2">
-                                        <p className="text-sm font-medium leading-snug text-gray-500">{stat.label}</p>
+                                    <div className="flex min-h-9 items-center justify-between gap-2">
+                                        <p className="text-sm font-semibold leading-snug text-gray-700">{stat.label}</p>
                                         <div className={"flex shrink-0 gap-1 rounded-lg p-1.5 " + stat.lightColor}>
                                             <Icon className={"h-5 w-5 " + stat.textColor} />
                                             {IconB && <IconB className={"h-5 w-5 " + stat.textColorB} />}
@@ -1202,10 +1205,10 @@ export default function AllBatchInfoPage() {
                                     </div>
                                     {stat.dates ? (
                                         <div>
-                                            <dl className="space-y-0.5">
-                                                <BatchDateLine label={overviewDates.startLabel} date={overviewDates.start} />
-                                                <BatchDateLine label={overviewDates.endLabel} date={overviewDates.end} />
-                                            </dl>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <StatBox label={overviewDates.startLabel} value={<BatchDateText date={overviewDates.start} />} tone={stat.textColor} small />
+                                                <StatBox label={overviewDates.endLabel} value={<BatchDateText date={overviewDates.end} />} tone={stat.textColor} small />
+                                            </div>
                                             {isAdmin && selectedBatchDates && (
                                                 <button type="button" onClick={() => setDateEditorBatch(selectedBatchDates)}
                                                     className="mt-1 text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline">
@@ -1214,19 +1217,12 @@ export default function AllBatchInfoPage() {
                                             )}
                                         </div>
                                     ) : stat.combined ? (
-                                        <div className="flex items-end gap-2">
-                                            <div>
-                                                <p className="text-xs text-gray-500">{stat.labelA}</p>
-                                                <span className={"text-2xl font-bold " + stat.textColor}>{stat.valueA}</span>
-                                            </div>
-                                            <span className="text-2xl font-light text-gray-300">+</span>
-                                            <div>
-                                                <p className="text-xs text-gray-500">{stat.labelB}</p>
-                                                <span className={"text-2xl font-bold " + stat.textColorB}>{stat.valueB}</span>
-                                            </div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <StatBox label={stat.labelA} value={stat.valueA} tone={stat.textColor} />
+                                            <StatBox label={stat.labelB} value={stat.valueB} tone={stat.textColorB} />
                                         </div>
                                     ) : (
-                                        <h3 className={"break-words text-2xl font-bold " + stat.textColor}>{stat.value}</h3>
+                                        <StatBox value={stat.value} tone={stat.textColor} />
                                     )}
                                 </div>
                             );
