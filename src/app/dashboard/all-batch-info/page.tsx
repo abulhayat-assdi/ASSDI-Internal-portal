@@ -39,9 +39,9 @@ function BatchDateText({ date }: { date?: string | null }) {
 
 function BatchDateLine({ label, date }: { label: string; date?: string | null }) {
     return (
-        <div className="flex flex-wrap items-baseline gap-x-1.5">
-            <dt className="text-gray-500">{label}</dt>
-            <dd className="font-medium text-gray-800"><BatchDateText date={date} /></dd>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <dt className="text-xs text-gray-500">{label}</dt>
+            <dd className="whitespace-nowrap text-sm font-bold text-teal-700"><BatchDateText date={date} /></dd>
         </div>
     );
 }
@@ -49,6 +49,21 @@ function BatchDateLine({ label, date }: { label: string; date?: string | null })
 type IconProps = React.SVGProps<SVGSVGElement>;
 
 // Inline SVG icons (retained from previous design)
+const CalendarIcon = (props: IconProps) => (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
+    </svg>
+);
+const UserMinusIcon = (props: IconProps) => (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M22 10.5h-6m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM4 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 10.374 21c-2.331 0-4.512-.645-6.374-1.766Z" />
+    </svg>
+);
+const EllipsisIcon = (props: IconProps) => (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm3.75 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm3.75 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+    </svg>
+);
 const CheckCircleIcon = (props: IconProps) => (
     <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" {...props}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
@@ -127,6 +142,8 @@ interface OverviewStat {
     labelB?: string;
     iconB?: React.ComponentType<IconProps>;
     textColorB?: string;
+    /** The start/end date card, drawn from the batch dates instead of a value. */
+    dates?: boolean;
 }
 
 const COLUMNS = SHEET_COLUMNS;
@@ -321,21 +338,35 @@ export default function AllBatchInfoPage() {
     const studentsJob = filteredStudents.filter(s => s.currentlyDoing === "Job").length;
     const studentsBusiness = filteredStudents.filter(s => s.currentlyDoing === "Business").length;
     const studentsFurtherStudy = filteredStudents.filter(s => isStudyingFurther(s.currentlyDoing)).length;
+    const studentsUnemployed = filteredStudents.filter(s => s.currentlyDoing === "Unemployed").length;
+    const studentsOther = filteredStudents.filter(s => s.currentlyDoing === "Other").length;
 
     const totalEarnings = filteredStudents.reduce((sum, student) => sum + (Number(student.salary) || 0), 0);
     const formattedEarnings = "৳ " + totalEarnings.toLocaleString();
 
     const isBatchFiltered = selectedSearchBatch !== "all";
     const selectedBatchDates = batchDates?.get(selectedSearchBatch);
+    // One batch shows its own dates; "All Batches" spans the first start to the
+    // last end of the completed batches.
+    const completedBatchDates = Array.from(new Set(completedStudentsList.map(s => s.batchName)), name => batchDates?.get(name));
+    const overviewDates = isBatchFiltered
+        ? { startLabel: "Start", endLabel: "End", start: selectedBatchDates?.startDate, end: selectedBatchDates?.endDate }
+        : {
+            startLabel: "First start", endLabel: "Last end",
+            start: completedBatchDates.map(b => b?.startDate).filter(d => !!d).sort()[0],
+            end: completedBatchDates.map(b => b?.endDate).filter(d => !!d).sort().at(-1),
+        };
 
     const overviewStats: OverviewStat[] = [
-        { label: "Completed Batches", value: uniqueBatchesCount.toString(), icon: CheckCircleIcon, color: "bg-emerald-500", lightColor: "bg-emerald-50", textColor: "text-emerald-700" },
+        { label: isBatchFiltered ? "Batch" : "Completed Batches", value: isBatchFiltered ? selectedSearchBatch : uniqueBatchesCount.toString(), icon: CheckCircleIcon, color: "bg-emerald-500", lightColor: "bg-emerald-50", textColor: "text-emerald-700" },
         { label: "Total Student Admitted", value: totalStudents.toString(), icon: UserGroupIcon, color: "bg-blue-500", lightColor: "bg-blue-50", textColor: "text-blue-700" },
         { label: "Students Completed", value: completedStudents.toString(), icon: AcademicCapIcon, color: "bg-indigo-500", lightColor: "bg-indigo-50", textColor: "text-indigo-700" },
         { label: "Incomplete + Expelled", valueA: incompleteStudents.toString(), valueB: expelledStudents.toString(), labelA: "Incomplete", labelB: "Expelled", icon: XCircleIcon, iconB: NoSymbolIcon, color: "bg-orange-500", lightColor: "bg-orange-50", textColor: "text-orange-600", textColorB: "text-red-600", combined: true },
+        { label: "Batch Start & End Date", dates: true, icon: CalendarIcon, color: "bg-teal-500", lightColor: "bg-teal-50", textColor: "text-teal-700" },
         { label: "Employed / Job", value: studentsJob.toString(), icon: BriefcaseIcon, color: "bg-cyan-500", lightColor: "bg-cyan-50", textColor: "text-cyan-700" },
         { label: "Doing Business", value: studentsBusiness.toString(), icon: BuildingOfficeIcon, color: "bg-purple-500", lightColor: "bg-purple-50", textColor: "text-purple-700" },
         { label: "Studying Further", value: studentsFurtherStudy.toString(), icon: QuestionMarkCircleIcon, color: "bg-slate-500", lightColor: "bg-slate-50", textColor: "text-slate-700" },
+        { label: "Unemployed + Others", valueA: studentsUnemployed.toString(), valueB: studentsOther.toString(), labelA: "Unemployed", labelB: "Others", icon: UserMinusIcon, iconB: EllipsisIcon, color: "bg-amber-500", lightColor: "bg-amber-50", textColor: "text-amber-700", textColorB: "text-slate-600", combined: true },
         { label: "Students Earning / Month", value: formattedEarnings, icon: CurrencyDollarIcon, color: "bg-emerald-600", lightColor: "bg-emerald-100", textColor: "text-emerald-800" },
     ];
 
@@ -1123,66 +1154,51 @@ export default function AllBatchInfoPage() {
                 </div>
             ) : !studentsFailed && (
                 <div className="space-y-8">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                        {overviewStats.map((stat, index) => {
-                            if (index === 0 && isBatchFiltered) {
-                                return (
-                                    <div key={index} className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-                                        <h3 className="break-words text-2xl font-bold text-emerald-700 lg:text-3xl">{selectedSearchBatch}</h3>
-                                        <dl className="mt-2 space-y-1 text-xs">
-                                            <BatchDateLine label={BATCH_START_DATE_LABEL} date={selectedBatchDates?.startDate} />
-                                            <BatchDateLine label={BATCH_END_DATE_LABEL} date={selectedBatchDates?.endDate} />
-                                        </dl>
-                                        {isAdmin && selectedBatchDates && (
-                                            <button type="button" onClick={() => setDateEditorBatch(selectedBatchDates)}
-                                                className="mt-2 text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline">
-                                                Edit Dates
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-                            }
+                    {/* Two rows of five on desktop: students on top, what they do now below. */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                        {overviewStats.map(stat => {
                             const Icon = stat.icon;
-                            if (stat.combined) {
-                                const IconB = stat.iconB!;
-                                return (
-                                    <div
-                                        key={index}
-                                        className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex items-center justify-between group"
-                                    >
-                                        <div className="flex-1">
-                                            <p className="text-sm font-medium text-gray-500 mb-2">{stat.label}</p>
-                                            <div className="flex items-center gap-2">
-                                                <div className="text-center">
-                                                    <p className="text-xs text-gray-400 mb-0.5">{stat.labelA}</p>
-                                                    <span className={"text-2xl lg:text-3xl font-bold " + stat.textColor}>{stat.valueA}</span>
-                                                </div>
-                                                <span className="text-2xl font-light text-gray-300 pb-0 mt-4">+</span>
-                                                <div className="text-center">
-                                                    <p className="text-xs text-gray-400 mb-0.5">{stat.labelB}</p>
-                                                    <span className={"text-2xl lg:text-3xl font-bold " + stat.textColorB}>{stat.valueB}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className={"flex flex-col gap-1.5 p-2 rounded-xl " + stat.lightColor}>
-                                            <Icon className={"w-5 h-5 " + stat.textColor} />
-                                            <IconB className={"w-5 h-5 " + stat.textColorB} />
-                                        </div>
-                                    </div>
-                                );
-                            }
+                            const IconB = stat.iconB;
                             return (
                                 <div
-                                    key={index}
-                                    className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex items-center justify-between group"
+                                    key={stat.label}
+                                    className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-md"
                                 >
-                                    <div>
-                                        <p className="text-sm font-medium text-gray-500 mb-1">{stat.label}</p>
-                                        <h3 className={"text-2xl lg:text-3xl font-bold " + stat.textColor}>{stat.value}</h3>
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-sm font-medium leading-snug text-gray-500">{stat.label}</p>
+                                        <div className={"flex shrink-0 gap-1 rounded-lg p-1.5 " + stat.lightColor}>
+                                            <Icon className={"h-5 w-5 " + stat.textColor} />
+                                            {IconB && <IconB className={"h-5 w-5 " + stat.textColorB} />}
+                                        </div>
                                     </div>
-                                    <div className={"p-3 rounded-xl transition-colors duration-300 " + stat.lightColor}>
-                                        <Icon className={"w-7 h-7 " + stat.textColor} />
-                                    </div>
+                                    {stat.dates ? (
+                                        <div>
+                                            <dl className="space-y-0.5">
+                                                <BatchDateLine label={overviewDates.startLabel} date={overviewDates.start} />
+                                                <BatchDateLine label={overviewDates.endLabel} date={overviewDates.end} />
+                                            </dl>
+                                            {isAdmin && selectedBatchDates && (
+                                                <button type="button" onClick={() => setDateEditorBatch(selectedBatchDates)}
+                                                    className="mt-1 text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline">
+                                                    Edit Dates
+                                                </button>
+                                            )}
+                                        </div>
+                                    ) : stat.combined ? (
+                                        <div className="flex items-end gap-2">
+                                            <div>
+                                                <p className="text-xs text-gray-500">{stat.labelA}</p>
+                                                <span className={"text-2xl font-bold " + stat.textColor}>{stat.valueA}</span>
+                                            </div>
+                                            <span className="text-2xl font-light text-gray-300">+</span>
+                                            <div>
+                                                <p className="text-xs text-gray-500">{stat.labelB}</p>
+                                                <span className={"text-2xl font-bold " + stat.textColorB}>{stat.valueB}</span>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <h3 className={"break-words text-2xl font-bold " + stat.textColor}>{stat.value}</h3>
+                                    )}
                                 </div>
                             );
                         })}
