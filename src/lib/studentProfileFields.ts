@@ -33,7 +33,9 @@ export const STUDENT_EDITABLE_FIELDS = [
     "courseStatus",
     "currentlyDoing",
     "companyName",
+    "designation",
     "businessName",
+    "businessType",
     "salary",
 ] as const;
 
@@ -71,7 +73,9 @@ export const FIELD_LABELS: Record<StudentEditableField, string> = {
     courseStatus: "Course Status",
     currentlyDoing: "Currently Doing",
     companyName: "Company Name",
+    designation: "Designation",
     businessName: "Business Name",
+    businessType: "Business Type",
     salary: "Salary / Income",
 };
 
@@ -133,7 +137,9 @@ export function coerceStudentChanges(raw: Record<string, unknown>): Record<strin
                 break;
             case "address":
             case "companyName":
+            case "designation":
             case "businessName":
+            case "businessType":
                 out[key] = str(value);
                 break;
             case "category": {

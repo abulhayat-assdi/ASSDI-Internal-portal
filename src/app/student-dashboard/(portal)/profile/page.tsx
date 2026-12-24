@@ -10,7 +10,7 @@ import {
     confirmMyName,
     StudentUpdateRequest,
 } from "@/services/studentUpdateService";
-import { currentlyDoingLabel } from "@/lib/currentlyDoing";
+import { currentlyDoingLabel, CURRENTLY_DOING_OPTIONS } from "@/lib/currentlyDoing";
 import {
     STUDENT_EDITABLE_FIELDS,
     StudentEditableField,
@@ -95,14 +95,12 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
             { key: "tShirtSize", options: TSHIRT_SIZES.map((s) => ({ value: s, label: s })) },
             {
                 key: "currentlyDoing",
-                options: [
-                    { value: "Job", label: "Job" },
-                    { value: "Business", label: "Business" },
-                    { value: "StudyingFurther", label: "Studying Further" },
-                ],
+                options: CURRENTLY_DOING_OPTIONS,
             },
             { key: "companyName", placeholder: "Where you work" },
+            { key: "designation", placeholder: "Your position, e.g. Sales Officer" },
             { key: "businessName", placeholder: "Your business name (if any)" },
+            { key: "businessType", placeholder: "e.g. Clothing, Food" },
             { key: "salary", type: "number", placeholder: "e.g. 25000" },
             { key: "courseGoal", type: "textarea", placeholder: "What do you want to achieve from this course?", wide: true },
         ],
@@ -359,7 +357,9 @@ export default function StudentProfilePage() {
                     <Field label="T-Shirt Size" value={studentData?.tShirtSize} />
                     <Field label="Currently Doing" value={currentlyDoingLabel(studentData?.currentlyDoing)} />
                     <Field label="Company Name" value={studentData?.companyName} />
+                    <Field label="Designation" value={studentData?.designation} />
                     <Field label="Business Name" value={studentData?.businessName} />
+                    <Field label="Business Type" value={studentData?.businessType} />
                     <Field label="Salary / Income" value={studentData?.salary ? `৳ ${Number(studentData.salary).toLocaleString()}` : undefined} />
                     <div className="col-span-full">
                         <Field label="Course Goal" value={studentData?.courseGoal} />
