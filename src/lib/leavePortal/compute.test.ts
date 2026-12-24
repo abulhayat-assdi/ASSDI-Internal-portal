@@ -105,8 +105,21 @@ describe("computePresence", () => {
         expect(p.get("a")).toBe("EXCUSED");
         expect(p.get("b")).toBe("FIELD");
     });
-    it("approved but not yet exited → not away (still on campus)", () => {
-        const p = computePresence([leave("L1", "a", "2026-12-10T09:00:00", "2026-12-10T13:00:00")], [], at);
+    it("approved and covering but not scanned out yet → still on leave (matches On Leave Today)", () => {
+        const p = computePresence(
+            [
+                leave("L1", "a", "2026-12-10T09:00:00", "2026-12-10T13:00:00"),
+                leave("L2", "b", "2026-12-10T09:00:00", "2026-12-10T17:00:00", { official: true }),
+            ],
+            // b came back from an earlier leave before this one began: still counts as away now.
+            [scan("b", "L0", "ENTRY", "2026-12-10T08:00:00")],
+            at,
+        );
+        expect(p.get("a")).toBe("EXCUSED");
+        expect(p.get("b")).toBe("FIELD");
+    });
+    it("leave not started yet at `at` → not away", () => {
+        const p = computePresence([leave("L1", "a", "2026-12-10T14:00:00", "2026-12-10T18:00:00")], [], at);
         expect(p.size).toBe(0);
     });
     it("back already (last scan ENTRY) → not away", () => {

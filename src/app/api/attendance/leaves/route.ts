@@ -18,8 +18,9 @@ type AwayItem = { studentId: string; status: "EXCUSED" | "FIELD" | "LATE" };
  * The batch's students who are away for a roll call on `date`. The roll-call
  * screen pre-marks them; the teacher can still override any of them.
  *
- * - Leave portal on for the course: whoever the portal says is out right now
- *   (or at midday, for a past date) — Official (bulk) leave → FIELD, personal
+ * - Leave portal on for the course: whoever has a granted leave covering now
+ *   (or at midday, for a past date), whether or not they have scanned out yet
+ *   — Official (bulk) leave → FIELD, personal
  *   leave → EXCUSED, still outside after the leave ended → LATE.
  * - Otherwise: students with an APPROVED leave covering `date` → EXCUSED.
  */

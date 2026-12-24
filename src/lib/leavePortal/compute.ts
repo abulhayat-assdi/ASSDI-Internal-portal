@@ -120,14 +120,16 @@ export const GRANTED_STATUSES = ['approved', 'completed', 'expired'];
 
 /**
  * Who is away at `at`, keyed by leave-portal student id:
- *  - the student has a granted leave whose window [start_at, end_at] covers `at`, AND
- *  - their last scan at or before `at` is an EXIT (they are outside).
+ *  - the student has a granted leave whose window [start_at, end_at] covers `at`
+ *    (whether or not the gate has scanned them out yet — the dashboard's
+ *    "On Leave Today" shows the same students), UNLESS
+ *  - they already came back from it: their last scan at or before `at` is an
+ *    ENTRY on one of the covering leaves (or an unlinked ENTRY after the leave began).
  * Official leave → FIELD, otherwise EXCUSED (the EXIT's own leave decides; the
  * covering leave is the fallback).
  *
- * Approved and covering but no EXIT yet → NOT away: the student has not left
- * the gate, so they are on campus and the teacher marks what they see. A student
- * still outside after their window ended (late return) is also not pre-filled.
+ * Still outside after the leave they went out on has ended → LATE.
+ * The teacher can override every pre-fill.
  */
 export function computePresence(leaves: LpLeaveRow[], scans: LpScanRow[], at: Date): Map<string, Presence> {
     const t = at.getTime();
@@ -151,8 +153,13 @@ export function computePresence(leaves: LpLeaveRow[], scans: LpScanRow[], at: Da
     const out = new Map<string, Presence>();
     for (const [studentId, list] of covering) {
         const s = last.get(studentId);
-        if (!s || s.action !== 'EXIT') continue;
-        const leave = (s.leave_id && leaveById.get(s.leave_id)) || list[0];
+        if (s && s.action === 'ENTRY') {
+            const firstStart = Math.min(...list.map((l) => ts(l.start_at)));
+            const back = s.leave_id ? list.some((l) => l.id === s.leave_id) : ts(s.scanned_at) >= firstStart;
+            if (back) continue;
+        }
+        const exitLeave = s && s.action === 'EXIT' && s.leave_id ? leaveById.get(s.leave_id) : undefined;
+        const leave = exitLeave ?? list[0];
         out.set(studentId, leave.official ? 'FIELD' : 'EXCUSED');
     }
     // Still outside after the leave they went out on has ended (did not come back in time) → LATE.

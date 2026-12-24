@@ -27,10 +27,9 @@ export async function isLeavePortalActiveImpl(courseId: string): Promise<boolean
 }
 
 /**
- * Students of the batch away at `at`: a granted leave covers `at` and their
- * last gate scan (≤ at) is an EXIT. Official → FIELD, else EXCUSED.
- * Approved-but-not-yet-exited students are NOT included (they are still on
- * campus) — see computePresence.
+ * Students of the batch away at `at`: a granted leave covers `at` and they
+ * have not come back from it yet (scanned out or not). Official → FIELD,
+ * else EXCUSED; still out after the leave ended → LATE — see computePresence.
  */
 const OVERDUE_LOOKBACK_MS = 3 * 86400_000;
 

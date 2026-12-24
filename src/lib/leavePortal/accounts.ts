@@ -36,11 +36,13 @@ export async function linkedStudents(courseId: string, batchStudentIds: string[]
     return out;
 }
 
-/** Linked students of one of our batches, only when that batch's map is enabled. */
+/**
+ * Linked students of one of our batches. Not gated on the batch map being
+ * enabled: the dashboard's "On Leave Today" lists every linked student, and the
+ * roll call must pre-fill the same people.
+ */
 export async function linkedStudentsOfBatch(courseId: string, batchId: string): Promise<Map<string, string>> {
     const ids = await withCourseContext({ courseId, isSuperAdmin: false }, async (tx) => {
-        const map = await tx.leavePortalBatchMap.findFirst({ where: { courseId, batchId, enabled: true }, select: { id: true } });
-        if (!map) return [] as string[];
         const students = await tx.batchStudent.findMany({ where: { courseId, batchId }, select: { id: true } });
         return students.map((s) => s.id);
     });

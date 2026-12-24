@@ -241,7 +241,7 @@ export default function RollCallEditor({
                                                     ? "Field work"
                                                     : awayStatus === "LATE"
                                                       ? "Leave over · not back"
-                                                      : "On leave (outside)"}
+                                                      : "On leave"}
                                             </span>
                                         )}
                                     </div>
