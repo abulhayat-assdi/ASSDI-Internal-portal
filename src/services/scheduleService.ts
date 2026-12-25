@@ -2,6 +2,8 @@
 // scheduleService — All Firestore calls replaced with API calls
 // ============================================================
 
+import type { BatchClassCounts } from "@/lib/classCounts";
+
 export interface ClassSchedule {
     id?: string;
     teacherId: string;
@@ -127,9 +129,9 @@ export const markClassAsCompleted = async (teacherId: string, teacherName: strin
     return true;
 };
 
-export const getBatchClassCounts = async (): Promise<Record<string, { subjectName: string; classCount: number }[]>> => {
+export const getBatchClassCounts = async (): Promise<BatchClassCounts[]> => {
     const res = await fetch("/api/schedule/class-counts", { cache: "no-store" });
-    if (!res.ok) return {};
+    if (!res.ok) throw new Error("Could not load class counts.");
     return res.json();
 };
 
